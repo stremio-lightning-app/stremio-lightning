@@ -23,6 +23,7 @@ mod settings_actions;
 mod settings_auth;
 mod share;
 mod spotlight;
+mod update;
 mod viewport;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -261,4 +262,5 @@ pub(crate) fn wire(window: &MainWindow, wiring: Wiring) {
     search::wire(window, &wiring);
     mods::wire(window, &wiring);
     logs_about::wire(window, &wiring);
+    update::wire(window, &wiring);
 }

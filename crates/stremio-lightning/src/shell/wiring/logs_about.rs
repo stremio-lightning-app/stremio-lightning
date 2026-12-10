@@ -123,25 +123,31 @@ impl Wiring {
         self.after_mod_action(Some(mods::Notice::said(
             "Read the plugin and theme folders again.",
         )));
-        let logs_handle = self.app.logs().clone();
+        let wiring = self.clone();
         self.handle.spawn(async move {
             let (level, text) = match update::check_app_update(mods::about::VERSION).await {
-                Ok(info) => match &info.new_version {
-                    Some(newer) => (
-                        logs::Level::Info,
-                        format!("A newer version is available: {newer}."),
-                    ),
-                    None => (
-                        logs::Level::Info,
-                        format!(
-                            "Version {} is the newest released version.",
-                            info.current_version
+                Ok(info) => {
+                    wiring.apply_update_info(&info, false);
+                    match &info.new_version {
+                        Some(newer) => (
+                            logs::Level::Info,
+                            format!("A newer version is available: {newer}."),
                         ),
-                    ),
-                },
+                        None => (
+                            logs::Level::Info,
+                            format!(
+                                "Version {} is the newest released version.",
+                                info.current_version
+                            ),
+                        ),
+                    }
+                }
                 Err(error) => (logs::Level::Warn, error),
             };
-            logs_handle.record(logs::Source::App, "About", level, &text);
+            wiring
+                .app
+                .logs()
+                .record(logs::Source::App, "About", level, &text);
         });
     }
 

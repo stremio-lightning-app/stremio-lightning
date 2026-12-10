@@ -153,12 +153,7 @@ mod tests {
                 let mut buf = [0u8; 1024];
                 let _ = stream.read(&mut buf).await;
                 let resp = format!(
-                    "HTTP/1.1 200 OK
-Content-Type: application/json
-Content-Length: {}
-Connection: close
-
-{}",
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
                     body
                 );
@@ -206,7 +201,8 @@ Connection: close
             Some("https://github.com/stremio-lightning-app/stremio-lightning/releases/tag/v0.3.0")
         );
 
-        let unsafe_url = serve_once(r#"{"version":"0.3.0","releaseUrl":"file:///etc/passwd"}"#).await;
+        let unsafe_url =
+            serve_once(r#"{"version":"0.3.0","releaseUrl":"file:///etc/passwd"}"#).await;
         let rejected = check_at(&client, &unsafe_url, "0.2.0").await.unwrap();
         assert!(rejected.new_version.is_none());
         assert!(rejected.release_url.is_none());
