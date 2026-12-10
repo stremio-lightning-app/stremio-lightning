@@ -72,8 +72,7 @@ jobs:
 
           with open(out_path, "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
-              f.write("
-")
+              f.write("\n")
           PY
 
       - name: Configure GitHub Pages

@@ -189,7 +189,7 @@ fn apply_windows_portable(zip_path: &Path) -> Result<ApplyOutcome, String> {
     let script_path = std::env::temp_dir().join(format!("stremio-lightning-update-{pid}.cmd"));
     let script = format!(
         "@echo off\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n\
-         if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n\
+         if not errorlevel 1 (ping -n 2 127.0.0.1 >NUL & goto wait)\r\n\
          powershell -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force\"\r\n\
          start \"\" \"{}\"\r\ndel /f /q \"{}\" >NUL 2>&1\r\ndel /f /q \"%~f0\" >NUL 2>&1\r\n",
         zip_path.display(),
