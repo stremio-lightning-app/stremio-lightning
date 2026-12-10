@@ -25,6 +25,7 @@ pub mod profile_avatars;
 pub mod profile_store;
 pub(crate) mod rotating_log;
 pub(crate) mod sanitize;
+pub(crate) mod self_update;
 mod server_child;
 pub mod single_instance;
 pub mod skip;

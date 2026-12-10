@@ -1,9 +1,12 @@
 //! Checks the published GitHub Pages release manifest for a newer version.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde::Deserialize;
+
+use super::self_update::{self, UpdateAsset};
 
 const UPDATE_MANIFEST_URL: &str =
     "https://stremio-lightning-app.github.io/stremio-lightning/latest.json";
@@ -14,6 +17,7 @@ pub(crate) struct UpdateInfo {
     pub(crate) current_version: String,
     pub(crate) new_version: Option<String>,
     pub(crate) release_url: Option<String>,
+    pub(crate) asset: Option<UpdateAsset>,
 }
 
 #[derive(Deserialize)]
@@ -22,6 +26,14 @@ struct UpdateManifest {
     version: String,
     #[serde(default)]
     release_url: String,
+    #[serde(default)]
+    assets: HashMap<String, RawAsset>,
+}
+
+#[derive(Deserialize)]
+struct RawAsset {
+    url: String,
+    sha256: String,
 }
 
 /// Checks for a newer release. Suppressed in debug builds unless
@@ -36,6 +48,7 @@ pub(crate) async fn check_app_update(current_version: &str) -> Result<UpdateInfo
             current_version: current,
             new_version: None,
             release_url: None,
+            asset: None,
         });
     }
     let client = reqwest::Client::builder()
@@ -83,14 +96,22 @@ async fn check_at(
     let latest = normalize_version(&manifest.version);
     let current = normalize_version(current_version);
     let release_url = validate_release_url(&manifest.release_url);
-    let (new_version, release_url) = match (is_newer_version(&latest, &current), release_url) {
-        (true, Some(url)) => (Some(latest), Some(url)),
-        _ => (None, None),
+    let (new_version, release_url, asset) = match (is_newer_version(&latest, &current), release_url)
+    {
+        (true, Some(url)) => {
+            let asset = self_update::detect_install_kind()
+                .asset_key()
+                .and_then(|key| manifest.assets.get(key))
+                .and_then(|raw| self_update::validate_asset(&raw.url, &raw.sha256));
+            (Some(latest), Some(url), asset)
+        }
+        _ => (None, None, None),
     };
     Ok(UpdateInfo {
         current_version: current,
         new_version,
         release_url,
+        asset,
     })
 }
 
@@ -214,6 +235,7 @@ mod tests {
             current_version: "0.2.0".into(),
             new_version: Some("0.3.0".into()),
             release_url: Some("https://example.com/v0.3.0".into()),
+            asset: None,
         };
         assert_eq!(
             should_notify(&info, None),
