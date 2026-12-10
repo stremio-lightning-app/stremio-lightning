@@ -1,0 +1,117 @@
+import { Theme } from "theme.slint";
+
+export global UpdateUi {
+    in-out property <string> available-version: "";
+    in-out property <string> release-url: "";
+    callback open-release();
+    callback dismiss();
+}
+
+export component UpdateButton inherits Rectangle {
+    in property <length> rem-size: 14px;
+
+    property <bool> hovered: main-touch.has-hover || close-touch.has-hover;
+    property <string> version-label: "v" + UpdateUi.available-version;
+    property <length> collapsed-w: collapsed-row.preferred-width + 2 * root.rem-size;
+    property <length> expanded-w: expanded-row.preferred-width + 1.55 * root.rem-size;
+
+    height: 3.5 * root.rem-size;
+    width: root.hovered ? root.expanded-w : root.collapsed-w;
+    border-radius: 0.75 * root.rem-size;
+    background: root.hovered ? Theme.accent : #7b5bf529;
+    clip: true;
+
+    animate width { duration: 220ms; easing: ease-out; }
+    animate background { duration: 180ms; easing: ease; }
+
+    // Hidden measurement rows keep width transitions exact without layout jitter.
+    collapsed-row := HorizontalLayout {
+        visible: false;
+        spacing: 0.55 * root.rem-size;
+        Rectangle { width: 1.25 * root.rem-size; }
+        Text {
+            text: root.version-label;
+            font-size: 0.96 * root.rem-size;
+            font-weight: 600;
+        }
+    }
+
+    expanded-row := HorizontalLayout {
+        visible: false;
+        spacing: 0.55 * root.rem-size;
+        Rectangle { width: 1.25 * root.rem-size; }
+        Text {
+            text: "Download " + root.version-label;
+            font-size: 0.96 * root.rem-size;
+            font-weight: 600;
+        }
+        Rectangle { width: 2.15 * root.rem-size; }
+    }
+
+    main-touch := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: root.hovered ? Math.max(0px, parent.width - 2.6 * root.rem-size) : parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: "Download update " + root.version-label;
+        clicked => { UpdateUi.open-release(); }
+    }
+
+    HorizontalLayout {
+        x: 1 * root.rem-size;
+        y: 0px;
+        width: parent.width - 1.55 * root.rem-size;
+        height: parent.height;
+        spacing: 0.55 * root.rem-size;
+
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("icons/download-arrow.svg");
+                width: 1.25 * root.rem-size;
+                height: 1.25 * root.rem-size;
+                colorize: root.hovered ? #ffffff : Theme.accent-soft;
+            }
+        }
+
+        Text {
+            text: root.hovered ? ("Download " + root.version-label) : root.version-label;
+            color: #ffffff;
+            font-size: 0.96 * root.rem-size;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    close-btn := Rectangle {
+        x: parent.width - self.width - 0.55 * root.rem-size;
+        y: (parent.height - self.height) / 2;
+        width: 2.15 * root.rem-size;
+        height: 2.15 * root.rem-size;
+        border-radius: 0.5 * root.rem-size;
+        background: close-touch.has-hover ? #00000038 : transparent;
+        opacity: root.hovered ? 1.0 : 0.0;
+        visible: root.hovered;
+
+        animate opacity { duration: 160ms; easing: ease; }
+
+        Image {
+            source: @image-url("icons/close.svg");
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 0.9 * root.rem-size;
+            height: 0.9 * root.rem-size;
+            colorize: #ffffff;
+            opacity: close-touch.has-hover ? 1.0 : 0.72;
+        }
+
+        close-touch := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Dismiss update";
+            clicked => { UpdateUi.dismiss(); }
+        }
+    }
+}

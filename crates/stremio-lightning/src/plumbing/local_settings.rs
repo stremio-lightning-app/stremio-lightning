@@ -96,6 +96,8 @@ pub struct LocalExtras {
     pub profiles: ProfilesSettings,
     #[serde(default)]
     pub pip: PipSettings,
+    #[serde(default)]
+    pub dismissed_update_version: Option<String>,
 }
 
 fn yes() -> bool {
@@ -116,6 +118,7 @@ impl Default for LocalExtras {
             content: ContentSettings::default(),
             profiles: ProfilesSettings::default(),
             pip: PipSettings::default(),
+            dismissed_update_version: None,
         }
     }
 }
@@ -168,12 +171,15 @@ mod tests {
         let mut extras = LocalExtras::default();
         assert!(!extras.wrap_streams);
         assert!(!extras.pause_on_lost_focus);
+        assert!(extras.dismissed_update_version.is_none());
         extras.wrap_streams = true;
         extras.pause_on_lost_focus = true;
+        extras.dismissed_update_version = Some("0.3.0".into());
         extras.save(&dir);
         let reloaded = LocalExtras::load(&dir);
         assert!(reloaded.wrap_streams);
         assert!(reloaded.pause_on_lost_focus);
+        assert_eq!(reloaded.dismissed_update_version.as_deref(), Some("0.3.0"));
 
         let legacy = dir.join("legacy");
         std::fs::create_dir_all(&legacy).unwrap();

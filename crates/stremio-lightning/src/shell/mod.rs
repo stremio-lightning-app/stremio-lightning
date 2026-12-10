@@ -207,6 +207,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
     tray::install(window, app.clone(), video.clone());
     wiring.report_server_state(server.start());
     wiring.init_mods();
+    wiring.spawn_startup_update_check();
     shell_id
 }
 

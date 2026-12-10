@@ -1,0 +1,39 @@
+import { ClassStyles } from "class-styles.slint";
+import { Theme } from "theme.slint";
+
+export component NavButton inherits Rectangle {
+    in property <length> rem-size: 14px;
+    in property <image> icon-source;
+    in property <bool> active: false;
+    callback clicked();
+    property <length> px: root.rem-size / 14;
+    width: 49 * root.px;
+    height: 49 * root.px;
+
+    button-container := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: 0.75 * root.rem-size;
+        background: (root.active || touch.has-hover) ? Theme.overlay
+            : ClassStyles.background-or(ClassStyles.button-container, transparent);
+        opacity: ClassStyles.opacity-or(ClassStyles.button-container, 1.0);
+        visible: !ClassStyles.button-container.hidden;
+
+        icon := Image {
+            source: root.icon-source;
+            x: 11 * root.px;
+            y: 11 * root.px;
+            width: 2 * root.rem-size;
+            height: 2 * root.rem-size;
+            colorize: ClassStyles.color-or(ClassStyles.icon, Theme.text);
+            opacity: ClassStyles.icon.has-color ? 1.0
+                : ((root.active || touch.has-hover) ? 1.0 : 0.5);
+            visible: !ClassStyles.icon.hidden;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+

@@ -13,12 +13,15 @@ const USER_AGENT: &str = "stremio-lightning-updater";
 pub(crate) struct UpdateInfo {
     pub(crate) current_version: String,
     pub(crate) new_version: Option<String>,
+    pub(crate) release_url: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateManifest {
     version: String,
+    #[serde(default)]
+    release_url: String,
 }
 
 /// Checks for a newer release. Suppressed in debug builds unless
@@ -32,6 +35,7 @@ pub(crate) async fn check_app_update(current_version: &str) -> Result<UpdateInfo
         return Ok(UpdateInfo {
             current_version: current,
             new_version: None,
+            release_url: None,
         });
     }
     let client = reqwest::Client::builder()
@@ -40,6 +44,19 @@ pub(crate) async fn check_app_update(current_version: &str) -> Result<UpdateInfo
         .build()
         .map_err(|e| format!("Failed to build update client: {e}"))?;
     check_at(&client, UPDATE_MANIFEST_URL, &current).await
+}
+
+pub(crate) fn should_notify<'a>(
+    info: &'a UpdateInfo,
+    dismissed_version: Option<&str>,
+) -> Option<(&'a str, &'a str)> {
+    let version = info.new_version.as_deref()?;
+    let release_url = info.release_url.as_deref()?;
+    let dismissed = dismissed_version.map(normalize_version);
+    if dismissed.as_deref() == Some(version) {
+        return None;
+    }
+    Some((version, release_url))
 }
 
 async fn check_at(
@@ -65,14 +82,28 @@ async fn check_at(
         .map_err(|e| format!("Failed to parse app update response: {e}"))?;
     let latest = normalize_version(&manifest.version);
     let current = normalize_version(current_version);
-    let new_version = is_newer_version(&latest, &current).then_some(latest);
+    let release_url = validate_release_url(&manifest.release_url);
+    let (new_version, release_url) = match (is_newer_version(&latest, &current), release_url) {
+        (true, Some(url)) => (Some(latest), Some(url)),
+        _ => (None, None),
+    };
     Ok(UpdateInfo {
         current_version: current,
         new_version,
+        release_url,
     })
 }
 
-fn normalize_version(version: &str) -> String {
+fn validate_release_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        Some(trimmed.to_owned())
+    } else {
+        None
+    }
+}
+
+pub(crate) fn normalize_version(version: &str) -> String {
     version.trim().trim_start_matches('v').to_owned()
 }
 
@@ -111,6 +142,26 @@ fn is_newer_version(candidate: &str, installed: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    async fn serve_once(body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}/latest.json")
+    }
 
     #[test]
     fn compares_semver_like_versions() {
@@ -128,9 +179,51 @@ mod tests {
         let zero = check_app_update("0.0.0").await.unwrap();
         assert_eq!(zero.current_version, "0.0.0");
         assert!(zero.new_version.is_none());
+        assert!(zero.release_url.is_none());
 
         let dev = check_app_update("0.1.4").await.unwrap();
         assert_eq!(dev.current_version, "0.1.4");
         assert!(dev.new_version.is_none());
+        assert!(dev.release_url.is_none());
+    }
+
+    #[tokio::test]
+    async fn check_at_parses_release_url_and_rejects_non_http_targets() {
+        let client = reqwest::Client::new();
+        let valid_url = serve_once(
+            r#"{"version":"v0.3.0","releaseUrl":"https://github.com/stremio-lightning-app/stremio-lightning/releases/tag/v0.3.0"}"#,
+        )
+        .await;
+        let info = check_at(&client, &valid_url, "0.2.0").await.unwrap();
+        assert_eq!(info.new_version.as_deref(), Some("0.3.0"));
+        assert_eq!(
+            info.release_url.as_deref(),
+            Some("https://github.com/stremio-lightning-app/stremio-lightning/releases/tag/v0.3.0")
+        );
+
+        let unsafe_url =
+            serve_once(r#"{"version":"0.3.0","releaseUrl":"file:///etc/passwd"}"#).await;
+        let rejected = check_at(&client, &unsafe_url, "0.2.0").await.unwrap();
+        assert!(rejected.new_version.is_none());
+        assert!(rejected.release_url.is_none());
+    }
+
+    #[test]
+    fn should_notify_respects_dismissed_version_and_allows_newer_release() {
+        let info = UpdateInfo {
+            current_version: "0.2.0".into(),
+            new_version: Some("0.3.0".into()),
+            release_url: Some("https://example.com/v0.3.0".into()),
+        };
+        assert_eq!(
+            should_notify(&info, None),
+            Some(("0.3.0", "https://example.com/v0.3.0"))
+        );
+        assert_eq!(should_notify(&info, Some("0.3.0")), None);
+        assert_eq!(should_notify(&info, Some("v0.3.0")), None);
+        assert_eq!(
+            should_notify(&info, Some("0.2.5")),
+            Some(("0.3.0", "https://example.com/v0.3.0"))
+        );
     }
 }
