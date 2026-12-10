@@ -3,6 +3,9 @@ import { Theme } from "theme.slint";
 export global UpdateUi {
     in-out property <string> available-version: "";
     in-out property <string> release-url: "";
+    in-out property <string> asset-url: "";
+    in-out property <string> asset-sha256: "";
+    in-out property <string> download-status: "";
     callback open-release();
     callback dismiss();
 }
@@ -10,10 +13,12 @@ export global UpdateUi {
 export component UpdateButton inherits Rectangle {
     in property <length> rem-size: 14px;
 
-    property <bool> hovered: main-touch.has-hover || close-touch.has-hover;
+    property <bool> busy: UpdateUi.download-status != "";
+    property <bool> hovered: root.busy || main-touch.has-hover || close-touch.has-hover;
     property <string> version-label: "v" + UpdateUi.available-version;
+    property <string> expanded-label: root.busy ? UpdateUi.download-status : ("Download " + root.version-label);
     property <length> collapsed-w: collapsed-row.preferred-width + 2 * root.rem-size;
-    property <length> expanded-w: expanded-row.preferred-width + 1.55 * root.rem-size;
+    property <length> expanded-w: expanded-row.preferred-width + (root.busy ? 2 : 1.55) * root.rem-size;
 
     height: 3.5 * root.rem-size;
     width: root.hovered ? root.expanded-w : root.collapsed-w;
@@ -24,7 +29,6 @@ export component UpdateButton inherits Rectangle {
     animate width { duration: 220ms; easing: ease-out; }
     animate background { duration: 180ms; easing: ease; }
 
-    // Hidden measurement rows keep width transitions exact without layout jitter.
     collapsed-row := HorizontalLayout {
         visible: false;
         spacing: 0.55 * root.rem-size;
@@ -41,22 +45,26 @@ export component UpdateButton inherits Rectangle {
         spacing: 0.55 * root.rem-size;
         Rectangle { width: 1.25 * root.rem-size; }
         Text {
-            text: "Download " + root.version-label;
+            text: root.expanded-label;
             font-size: 0.96 * root.rem-size;
             font-weight: 600;
         }
-        Rectangle { width: 2.15 * root.rem-size; }
+        if !root.busy: Rectangle { width: 2.15 * root.rem-size; }
     }
 
     main-touch := TouchArea {
         x: 0px;
         y: 0px;
-        width: root.hovered ? Math.max(0px, parent.width - 2.6 * root.rem-size) : parent.width;
+        width: (!root.busy && root.hovered) ? Math.max(0px, parent.width - 2.6 * root.rem-size) : parent.width;
         height: parent.height;
-        mouse-cursor: pointer;
+        mouse-cursor: root.busy ? default : pointer;
         accessible-role: button;
-        accessible-label: "Download update " + root.version-label;
-        clicked => { UpdateUi.open-release(); }
+        accessible-label: root.expanded-label;
+        clicked => {
+            if !root.busy {
+                UpdateUi.open-release();
+            }
+        }
     }
 
     HorizontalLayout {
@@ -77,7 +85,7 @@ export component UpdateButton inherits Rectangle {
         }
 
         Text {
-            text: root.hovered ? ("Download " + root.version-label) : root.version-label;
+            text: root.hovered ? root.expanded-label : root.version-label;
             color: #ffffff;
             font-size: 0.96 * root.rem-size;
             font-weight: 600;
@@ -92,8 +100,8 @@ export component UpdateButton inherits Rectangle {
         height: 2.15 * root.rem-size;
         border-radius: 0.5 * root.rem-size;
         background: close-touch.has-hover ? #00000038 : transparent;
-        opacity: root.hovered ? 1.0 : 0.0;
-        visible: root.hovered;
+        opacity: (!root.busy && root.hovered) ? 1.0 : 0.0;
+        visible: !root.busy && root.hovered;
 
         animate opacity { duration: 160ms; easing: ease; }
 
