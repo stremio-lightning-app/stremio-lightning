@@ -2,67 +2,67 @@
 
 use std::time::Duration;
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Weak};
 
 use super::Wiring;
+use crate::app::App;
 use crate::plumbing::{links, logs, update};
 use crate::screens::mods;
 use crate::{MainWindow, UpdateUi};
 
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(5);
 
+pub(super) fn apply_update_info(
+    app: &App,
+    window: &Weak<MainWindow>,
+    info: &update::UpdateInfo,
+    respect_dismissed: bool,
+) {
+    let dismissed = if respect_dismissed {
+        app.local_extras().dismissed_update_version.clone()
+    } else {
+        None
+    };
+    let target = update::should_notify(info, dismissed.as_deref())
+        .map(|(version, url)| (version.to_owned(), url.to_owned()));
+
+    if let Some((version, _)) = &target {
+        if respect_dismissed {
+            app.logs().record(
+                logs::Source::App,
+                "Update",
+                logs::Level::Info,
+                format!("A newer version is available: {version}."),
+            );
+        }
+    }
+
+    let _ = window.upgrade_in_event_loop(move |window| {
+        let ui = window.global::<UpdateUi>();
+        match target {
+            Some((version, url)) => {
+                ui.set_available_version(version.into());
+                ui.set_release_url(url.into());
+            }
+            None => {
+                ui.set_available_version("".into());
+                ui.set_release_url("".into());
+            }
+        }
+    });
+}
+
 impl Wiring {
     pub(crate) fn spawn_startup_update_check(&self) {
-        let wiring = self.clone();
+        let app = self.app.clone();
+        let window = self.window.clone();
         self.handle.spawn(async move {
             tokio::time::sleep(STARTUP_CHECK_DELAY).await;
             match update::check_app_update(mods::about::VERSION).await {
-                Ok(info) => {
-                    wiring.apply_update_info(&info, true);
-                }
+                Ok(info) => apply_update_info(&app, &window, &info, true),
                 Err(error) => {
-                    wiring.app.logs().record(
-                        logs::Source::App,
-                        "Update",
-                        logs::Level::Warn,
-                        &error,
-                    );
-                }
-            }
-        });
-    }
-
-    pub(super) fn apply_update_info(&self, info: &update::UpdateInfo, respect_dismissed: bool) {
-        let dismissed = if respect_dismissed {
-            self.app.local_extras().dismissed_update_version.clone()
-        } else {
-            None
-        };
-        let target = update::should_notify(info, dismissed.as_deref())
-            .map(|(version, url)| (version.to_owned(), url.to_owned()));
-
-        if let Some((version, _)) = &target {
-            if respect_dismissed {
-                self.app.logs().record(
-                    logs::Source::App,
-                    "Update",
-                    logs::Level::Info,
-                    format!("A newer version is available: {version}."),
-                );
-            }
-        }
-
-        let weak = self.window.clone();
-        let _ = weak.upgrade_in_event_loop(move |window| {
-            let ui = window.global::<UpdateUi>();
-            match target {
-                Some((version, url)) => {
-                    ui.set_available_version(version.into());
-                    ui.set_release_url(url.into());
-                }
-                None => {
-                    ui.set_available_version("".into());
-                    ui.set_release_url("".into());
+                    app.logs()
+                        .record(logs::Source::App, "Update", logs::Level::Warn, &error);
                 }
             }
         });
