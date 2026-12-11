@@ -112,14 +112,20 @@ fn set_app_user_model_id(app_id: &str) -> Result<(), String> {
         .map_err(|error| format!("SetCurrentProcessExplicitAppUserModelID failed: {error}"))
 }
 
-/// Forces `winit` to initialize the window in dark theme on Windows so Light-mode desktops do
-/// not flash a white frame or revert it on `WM_SETTINGCHANGE`.
+/// Configures `winit` on Windows: forces dark frame theme (preventing white flashes on
+/// Light-mode desktops) and requests Desktop OpenGL 3.3 instead of Slint's OpenGL ES default so
+/// `libmpv` CUDA hwdec + `rgba16f` shaders avoid NVIDIA/WGL ES FBO corruption.
 #[cfg(windows)]
 pub(crate) fn configure_windows_backend() {
+    use i_slint_core::graphics::{RequestedGraphicsAPI, RequestedOpenGLVersion};
+
     if std::env::var_os("SLINT_BACKEND").is_some() {
         return;
     }
     if let Ok(backend) = i_slint_backend_winit::Backend::builder()
+        .request_graphics_api(RequestedGraphicsAPI::OpenGL(
+            RequestedOpenGLVersion::OpenGL(Some((3, 3))),
+        ))
         .with_window_attributes_hook(|attrs| attrs.with_theme(Some(winit::window::Theme::Dark)))
         .build()
     {
