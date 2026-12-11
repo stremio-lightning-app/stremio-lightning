@@ -1,4 +1,4 @@
-//! Bundled GLSL video enhancement shaders (Movie FSRCNNX, Anime4K Fast/HQ) and settings.
+//! Bundled GLSL video enhancement shaders (Movie presets, Anime4K Fast/HQ) and settings.
 
 use std::path::{Path, PathBuf};
 
@@ -32,9 +32,25 @@ const ANIME_DOWN_X4: (&str, &str) = (
     "Anime4K_AutoDownscalePre_x4.glsl",
     include_str!("../../assets/shaders/Anime4K_AutoDownscalePre_x4.glsl"),
 );
-const FSRCNNX: (&str, &str) = (
+const KRIG_BILATERAL: (&str, &str) = (
+    "KrigBilateral.glsl",
+    include_str!("../../assets/shaders/KrigBilateral.glsl"),
+);
+const SSIM_SUPERRES: (&str, &str) = (
+    "SSimSuperRes.glsl",
+    include_str!("../../assets/shaders/SSimSuperRes.glsl"),
+);
+const RAVU_LITE_R3: (&str, &str) = (
+    "ravu-lite-ar-r3.glsl",
+    include_str!("../../assets/shaders/ravu-lite-ar-r3.glsl"),
+);
+const FSRCNNX_8: (&str, &str) = (
     "FSRCNNX_x2_8-0-4-1.glsl",
     include_str!("../../assets/shaders/FSRCNNX_x2_8-0-4-1.glsl"),
+);
+const FSRCNNX_16: (&str, &str) = (
+    "FSRCNNX_x2_16-0-4-1.glsl",
+    include_str!("../../assets/shaders/FSRCNNX_x2_16-0-4-1.glsl"),
 );
 const ADAPTIVE_SHARPEN: (&str, &str) = (
     "adaptive-sharpen.glsl",
@@ -46,7 +62,11 @@ const ADAPTIVE_SHARPEN: (&str, &str) = (
 pub enum EnhancePreset {
     #[default]
     Off,
-    Movie,
+    MovieLight,
+    MovieFilm,
+    #[serde(alias = "movie")]
+    MovieFast,
+    MovieHq,
     AnimeFast,
     AnimeHq,
 }
@@ -56,7 +76,10 @@ impl EnhancePreset {
     pub const fn as_id(self) -> &'static str {
         match self {
             Self::Off => "off",
-            Self::Movie => "movie",
+            Self::MovieLight => "movie-light",
+            Self::MovieFilm => "movie-film",
+            Self::MovieFast => "movie-fast",
+            Self::MovieHq => "movie-hq",
             Self::AnimeFast => "anime-fast",
             Self::AnimeHq => "anime-hq",
         }
@@ -65,7 +88,10 @@ impl EnhancePreset {
     #[must_use]
     pub fn from_id(id: &str) -> Self {
         match id.trim() {
-            "movie" => Self::Movie,
+            "movie-light" => Self::MovieLight,
+            "movie-film" => Self::MovieFilm,
+            "movie" | "movie-fast" => Self::MovieFast,
+            "movie-hq" => Self::MovieHq,
             "anime-fast" => Self::AnimeFast,
             "anime-hq" => Self::AnimeHq,
             _ => Self::Off,
@@ -75,7 +101,10 @@ impl EnhancePreset {
     fn shaders(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Off => &[],
-            Self::Movie => &[FSRCNNX, ADAPTIVE_SHARPEN],
+            Self::MovieLight => &[KRIG_BILATERAL, SSIM_SUPERRES],
+            Self::MovieFilm => &[KRIG_BILATERAL, RAVU_LITE_R3, SSIM_SUPERRES],
+            Self::MovieFast => &[KRIG_BILATERAL, FSRCNNX_8, ADAPTIVE_SHARPEN],
+            Self::MovieHq => &[KRIG_BILATERAL, FSRCNNX_16, ADAPTIVE_SHARPEN],
             Self::AnimeFast => &[
                 CLAMP_HIGHLIGHTS,
                 ANIME_RESTORE_M,
@@ -139,7 +168,20 @@ mod tests {
 
     #[test]
     fn parses_preset_ids_and_defaults_unknown_to_off() {
-        assert_eq!(EnhancePreset::from_id("movie"), EnhancePreset::Movie);
+        assert_eq!(
+            EnhancePreset::from_id("movie-light"),
+            EnhancePreset::MovieLight
+        );
+        assert_eq!(
+            EnhancePreset::from_id("movie-film"),
+            EnhancePreset::MovieFilm
+        );
+        assert_eq!(
+            EnhancePreset::from_id("movie-fast"),
+            EnhancePreset::MovieFast
+        );
+        assert_eq!(EnhancePreset::from_id("movie"), EnhancePreset::MovieFast);
+        assert_eq!(EnhancePreset::from_id("movie-hq"), EnhancePreset::MovieHq);
         assert_eq!(
             EnhancePreset::from_id("anime-fast"),
             EnhancePreset::AnimeFast
@@ -153,22 +195,52 @@ mod tests {
     fn materializes_shaders_and_formats_mpv_list() {
         let dir = std::env::temp_dir().join(format!("sl-shaders-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        let sep = if cfg!(windows) { ';' } else { ':' };
 
         assert_eq!(mpv_glsl_shaders(&dir, EnhancePreset::Off).unwrap(), "");
+        for (preset, expected_files) in [
+            (
+                EnhancePreset::MovieLight,
+                vec!["KrigBilateral.glsl", "SSimSuperRes.glsl"],
+            ),
+            (
+                EnhancePreset::MovieFilm,
+                vec![
+                    "KrigBilateral.glsl",
+                    "ravu-lite-ar-r3.glsl",
+                    "SSimSuperRes.glsl",
+                ],
+            ),
+            (
+                EnhancePreset::MovieFast,
+                vec![
+                    "KrigBilateral.glsl",
+                    "FSRCNNX_x2_8-0-4-1.glsl",
+                    "adaptive-sharpen.glsl",
+                ],
+            ),
+            (
+                EnhancePreset::MovieHq,
+                vec![
+                    "KrigBilateral.glsl",
+                    "FSRCNNX_x2_16-0-4-1.glsl",
+                    "adaptive-sharpen.glsl",
+                ],
+            ),
+        ] {
+            let list = mpv_glsl_shaders(&dir, preset).unwrap();
+            let parts: Vec<&str> = list.split(sep).collect();
+            assert_eq!(parts.len(), expected_files.len());
+            for (part, expected) in parts.iter().zip(expected_files.iter()) {
+                assert!(part.ends_with(expected));
+                assert!(Path::new(part).is_file());
+            }
+        }
+
         let fast = mpv_glsl_shaders(&dir, EnhancePreset::AnimeFast).unwrap();
-        let sep = if cfg!(windows) { ';' } else { ':' };
         let parts: Vec<&str> = fast.split(sep).collect();
         assert_eq!(parts.len(), 6);
         for part in parts {
-            assert!(Path::new(part).is_file());
-        }
-
-        let movie = mpv_glsl_shaders(&dir, EnhancePreset::Movie).unwrap();
-        let movie_parts: Vec<&str> = movie.split(sep).collect();
-        assert_eq!(movie_parts.len(), 2);
-        assert!(movie_parts[0].ends_with("FSRCNNX_x2_8-0-4-1.glsl"));
-        assert!(movie_parts[1].ends_with("adaptive-sharpen.glsl"));
-        for part in movie_parts {
             assert!(Path::new(part).is_file());
         }
 

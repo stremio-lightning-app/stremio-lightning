@@ -68,7 +68,7 @@ export component PlayerMenusPopup inherits Rectangle {
         : 22 * root.rem-size;
     height: root.menu == "speed" ? root.rem-size * 12.6
         : root.menu == "skip" ? root.rem-size * 15.4 + root.skip-rows-height
-        : root.menu == "enhance" ? root.rem-size * 19.6
+        : root.menu == "enhance" ? root.rem-size * 30.45
         : root.menu == "subtitles" ? root.menu-max
         : root.menu == "audio"
         ? Math.min(root.menu-header + root.rows-height(root.audio-tracks.length), root.menu-max)

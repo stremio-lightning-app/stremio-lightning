@@ -8,7 +8,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
     callback set-preset(string);
 
     padding: 1 * root.rem-size;
-    spacing: 0.35 * root.rem-size;
+    spacing: 0.25 * root.rem-size;
     alignment: start;
 
     Text {
@@ -27,9 +27,27 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
     }
     LanguageRow {
         rem-size: root.rem-size;
-        label: "Movie (FSRCNNX)";
-        selected: root.preset == "movie";
-        clicked => { root.set-preset("movie"); }
+        label: "Movie (Light)";
+        selected: root.preset == "movie-light";
+        clicked => { root.set-preset("movie-light"); }
+    }
+    LanguageRow {
+        rem-size: root.rem-size;
+        label: "Movie (Film)";
+        selected: root.preset == "movie-film";
+        clicked => { root.set-preset("movie-film"); }
+    }
+    LanguageRow {
+        rem-size: root.rem-size;
+        label: "Movie (Fast)";
+        selected: root.preset == "movie-fast";
+        clicked => { root.set-preset("movie-fast"); }
+    }
+    LanguageRow {
+        rem-size: root.rem-size;
+        label: "Movie (HQ)";
+        selected: root.preset == "movie-hq";
+        clicked => { root.set-preset("movie-hq"); }
     }
     LanguageRow {
         rem-size: root.rem-size;

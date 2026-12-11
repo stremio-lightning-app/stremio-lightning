@@ -96,9 +96,15 @@ SOFTWARE.
 - **Adaptive Sharpen** (`adaptive-sharpen.glsl`):
   - Source: https://gist.github.com/igv/8a77e4eb8276753b54bb94c1c50c317e (2021-10-17)
   - Copyright (c) 2015-2021, bacondither. Licence: BSD 2-Clause License.
-- **FSRCNNX** (`FSRCNNX_x2_8-0-4-1.glsl`):
+- **FSRCNNX** (`FSRCNNX_x2_8-0-4-1.glsl`, `FSRCNNX_x2_16-0-4-1.glsl`):
   - Source: https://github.com/igv/FSRCNN-TensorFlow (1.1)
   - Copyright (C) 2017-2021 igv. Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
+- **KrigBilateral & SSimSuperRes** (`KrigBilateral.glsl`, `SSimSuperRes.glsl`):
+  - Source: https://gist.github.com/igv/a015fc885d5c22e6891820ad89555637 and https://gist.github.com/igv/2364ffa6e81540f29cb7ab4c9bc05b6b
+  - Author: Shiandow. Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
+- **RAVU-Lite AR** (`ravu-lite-ar-r3.glsl`):
+  - Source: https://github.com/bjin/mpv-prescalers (`ravu-lite-ar-r3.hook`)
+  - Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
 
 ## Lucide Icon (`ui/icons/sparkles.svg`)
 
