@@ -126,7 +126,7 @@ export component PlayerControlBar inherits Rectangle {
         property <length> step: self.square + self.gap;
         property <length> last: self.width - self.square;
         property <int> base-cluster: root.has-episodes ? 6 : 5;
-        property <int> cluster-count: self.base-cluster + 1 + (root.skip-submit ? 1 : 0);
+        property <int> cluster-count: self.base-cluster + 1 + (root.skip-submit ? 1 : 0) + (root.video-enhancer ? 1 : 0);
         property <length> cluster: self.cluster-count * bar.step - self.gap;
         property <int> left-count: root.has-next ? 3 : 2;
         property <length> volume-room: self.width - self.left-count * bar.step - self.cluster - 1 * root.rem-size;

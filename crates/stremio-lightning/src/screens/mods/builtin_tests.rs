@@ -7,7 +7,23 @@ fn builtin_cards_switches_fields_and_submitter_behave_purely() {
     let c = cards(&extras);
     assert_eq!(
         (c.len(), c[0].name.as_str(), c[0].builtin, c[0].has_settings),
-        (2, "AniSkip", true, true)
+        (3, "AniSkip", true, true)
+    );
+    assert_eq!(
+        (
+            c[2].id.as_str(),
+            c[2].name.as_str(),
+            c[2].builtin,
+            c[2].enabled,
+            c[2].has_settings
+        ),
+        (
+            "builtin:video-enhancer",
+            "Video Enhancer",
+            true,
+            false,
+            false
+        )
     );
     assert_eq!(
         (
@@ -43,6 +59,8 @@ fn builtin_cards_switches_fields_and_submitter_behave_purely() {
         set_enabled(&mut extras, "builtin:pause-on-lost-focus", false)
             && !extras.pause_on_lost_focus
     );
+    assert!(set_enabled(&mut extras, "builtin:video-enhancer", true) && extras.video_enhancer);
+    assert!(set_enabled(&mut extras, "builtin:video-enhancer", false) && !extras.video_enhancer);
     assert!(!set_enabled(&mut extras, "unknown", true));
 
     let f = fields("builtin:aniskip")
