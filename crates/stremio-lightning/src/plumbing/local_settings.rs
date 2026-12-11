@@ -11,6 +11,7 @@ pub use super::profile_store::{
     AccountProfiles, LocalProfile, LocalProfileAvatar, ProfilesSettings, DEFAULT_AVATAR_SVG_ID,
     MAX_PROFILES, MAX_PROFILE_NAME_LEN,
 };
+pub use super::video_enhancer::{EnhancePreset, VideoEnhancerSettings};
 
 /// Stable identity of an addon catalog (mirrors `stremio-core` `ResourceRequest`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -98,6 +99,10 @@ pub struct LocalExtras {
     pub pip: PipSettings,
     #[serde(default)]
     pub dismissed_update_version: Option<String>,
+    #[serde(default)]
+    pub video_enhancer: bool,
+    #[serde(default)]
+    pub video_enhancer_settings: VideoEnhancerSettings,
 }
 
 fn yes() -> bool {
@@ -119,6 +124,8 @@ impl Default for LocalExtras {
             profiles: ProfilesSettings::default(),
             pip: PipSettings::default(),
             dismissed_update_version: None,
+            video_enhancer: false,
+            video_enhancer_settings: VideoEnhancerSettings::default(),
         }
     }
 }
