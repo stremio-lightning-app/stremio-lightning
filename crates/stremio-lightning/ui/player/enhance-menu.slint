@@ -130,10 +130,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         rem-size: root.rem-size;
         label: "Off";
         selected: root.preset == "off";
-        clicked => {
-            root.open-group = "";
-            root.set-preset("off");
-        }
+        clicked => { root.set-preset("off"); }
     }
 
     Rectangle {
