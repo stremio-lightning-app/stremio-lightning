@@ -222,7 +222,7 @@ export component PlayerScreen inherits Rectangle {
         volume-glyph: root.volume-glyph; scale-glyph: root.scale-glyph; scale-words: root.scale-words;
         has-next: PlayerUi.has-next; has-episodes: PlayerUi.has-episodes;
         has-subtitles: PlayerUi.subtitle-languages.length > 0; has-audio: PlayerUi.audio-tracks.length > 0;
-        has-options: PlayerUi.options.length > 0; skip-submit: PlayerUi.skip-submit; skip-marks: PlayerUi.skip-marks;
+        has-options: PlayerUi.options.length > 0; skip-submit: PlayerUi.skip-submit; video-enhancer: PlayerUi.video-enhancer; skip-marks: PlayerUi.skip-marks;
         remaining-mode <=> root.remaining-mode; menu <=> PlayerUi.menu; drawer-open <=> root.drawer-open;
         seek-preview(v) => { root.drag-time = v; }
         seek-commit(v) => { root.drag-time = v; PlayerUi.seek(v); drag-clock.running = false; drag-clock.running = true; }
@@ -243,7 +243,8 @@ export component PlayerScreen inherits Rectangle {
         subtitles-size: root.subtitles-size-state; subtitles-position: PlayerUi.subtitles-position;
         options: PlayerUi.options; skip-kind: PlayerUi.skip-kind; skip-rows: PlayerUi.skip-rows;
         skip-start <=> PlayerUi.skip-start; skip-end <=> PlayerUi.skip-end; skip-notice: PlayerUi.skip-notice;
-        set-speed(v) => { PlayerUi.set-speed(v); }
+        enhance-preset: PlayerUi.enhance-preset; smooth-motion: PlayerUi.smooth-motion;
+        set-speed(v) => { PlayerUi.set-speed(v); } set-enhance-preset(id) => { PlayerUi.set-enhance-preset(id); } set-smooth-motion(on) => { PlayerUi.set-smooth-motion(on); }
         select-audio(id) => { PlayerUi.select-audio(id); }
         choose-language(l) => { PlayerUi.choose-language(l); }
         choose-subtitles(id) => { PlayerUi.choose-subtitles(id); }

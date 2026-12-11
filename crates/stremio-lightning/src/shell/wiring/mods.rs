@@ -56,8 +56,9 @@ impl Wiring {
             notice
         };
         self.recorded(kind, &filename, notice.as_ref());
-        if kind == mods::catalogue::Kind::Theme {
-            self.apply_themes();
+        match kind {
+            mods::catalogue::Kind::Plugin => self.apply_video_enhancer(),
+            mods::catalogue::Kind::Theme => self.apply_themes(),
         }
         self.after_mod_action(None);
     }
@@ -81,6 +82,7 @@ impl Wiring {
 
     pub(crate) fn init_mods(&self) {
         self.apply_skip_submit_button();
+        self.apply_video_enhancer();
         let data = self.app.mods().rebuild(None);
         self.app.mods().set_plugin(data.plugin.clone());
         if let Some(window) = self.window.upgrade() {

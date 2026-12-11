@@ -56,6 +56,9 @@ export global PlayerUi {
     in-out property <bool> skip-visible: false;
     in-out property <[SkipMark]> skip-marks;
     in-out property <bool> skip-submit: true;
+    in-out property <bool> video-enhancer: false;
+    in-out property <string> enhance-preset: "off";
+    in-out property <bool> smooth-motion: false;
     in-out property <string> skip-kind: "op";
     in-out property <[SkipRow]> skip-rows;
     in-out property <string> skip-start: "";
@@ -79,6 +82,8 @@ export global PlayerUi {
     callback set-volume(float);
     callback toggle-muted();
     callback set-speed(float);
+    callback set-enhance-preset(string);
+    callback set-smooth-motion(bool);
     callback cycle-scale();
     callback select-audio(string);
     callback choose-language(string);
