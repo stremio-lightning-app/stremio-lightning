@@ -28,6 +28,14 @@ export component PlayerMenusPopup inherits Rectangle {
     in property <string> skip-notice;
     in property <string> enhance-preset;
 
+    property <string> enhance-group: "";
+    changed menu => {
+        if (root.menu == "enhance") {
+            root.enhance-group = (root.enhance-preset == "anime-fast" || root.enhance-preset == "anime-hq") ? "anime"
+                : (root.enhance-preset == "off" || root.enhance-preset == "" ? "" : "movie");
+        }
+    }
+
     callback set-speed(float);
     callback select-audio(string);
     callback choose-language(string);
@@ -64,11 +72,11 @@ export component PlayerMenusPopup inherits Rectangle {
     width: root.menu == "speed" ? 30 * root.rem-size
         : root.menu == "subtitles" ? 49 * root.rem-size
         : root.menu == "audio" ? 16 * root.rem-size
-        : root.menu == "enhance" ? 19 * root.rem-size
+        : root.menu == "enhance" ? 20 * root.rem-size
         : 22 * root.rem-size;
     height: root.menu == "speed" ? root.rem-size * 12.6
         : root.menu == "skip" ? root.rem-size * 15.4 + root.skip-rows-height
-        : root.menu == "enhance" ? root.rem-size * 30.45
+        : root.menu == "enhance" ? root.rem-size * (root.enhance-group == "movie" ? 28.75 : root.enhance-group == "anime" ? 22.55 : 15.9)
         : root.menu == "subtitles" ? root.menu-max
         : root.menu == "audio"
         ? Math.min(root.menu-header + root.rows-height(root.audio-tracks.length), root.menu-max)
@@ -150,6 +158,7 @@ export component PlayerMenusPopup inherits Rectangle {
         if root.menu == "enhance": PlayerEnhanceMenu {
             rem-size: root.rem-size;
             preset: root.enhance-preset;
+            open-group <=> root.enhance-group;
             set-preset(id) => { root.set-enhance-preset(id); }
         }
 

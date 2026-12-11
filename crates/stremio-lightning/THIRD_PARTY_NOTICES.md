@@ -106,7 +106,3 @@ SOFTWARE.
   - Source: https://github.com/bjin/mpv-prescalers (`ravu-lite-ar-r3.hook`)
   - Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
 
-## Lucide Icon (`ui/icons/sparkles.svg`)
-
-- Source: Lucide Icons (`sparkles`), https://lucide.dev
-- Licence: ISC License.
