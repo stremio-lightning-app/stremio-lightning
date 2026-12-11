@@ -16,7 +16,7 @@ concurrency:
 jobs:
   deploy:
     if: ${{ !github.event.release.prerelease }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -27,11 +27,53 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_URL: ${{ github.event.release.html_url }}
+          REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
+          BASE_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
           mkdir -p pages
-          printf '{\n  "version": "%s",\n  "releaseUrl": "%s"\n}\n' \
-            "$VERSION" "$RELEASE_URL" > pages/latest.json
+
+          SUMS_FILE="$(mktemp)"
+          if ! curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "$SUMS_FILE"; then
+            : > "$SUMS_FILE"
+          fi
+
+          python3 - "$VERSION" "$RELEASE_URL" "$BASE_URL" "$SUMS_FILE" "pages/latest.json" <<'PY'
+          import json
+          import sys
+
+          version, release_url, base_url, sums_path, out_path = sys.argv[1:6]
+          asset_keys = {
+              "stremio-lightning-windows-setup.exe": "windows-setup",
+              "stremio-lightning-windows-portable.zip": "windows-portable",
+              "Stremio_Lightning_Linux-x86_64.AppImage": "linux-appimage",
+              "Stremio_Lightning_macOS-arm64.dmg": "macos-dmg",
+          }
+
+          assets = {}
+          with open(sums_path, encoding="utf-8") as f:
+              for raw in f:
+                  parts = raw.strip().split()
+                  if len(parts) < 2:
+                      continue
+                  digest = parts[0].lower()
+                  filename = parts[1].lstrip("*")
+                  key = asset_keys.get(filename)
+                  if key and len(digest) == 64:
+                      assets[key] = {
+                          "url": f"{base_url}/{filename}",
+                          "sha256": digest,
+                      }
+
+          manifest = {"version": version, "releaseUrl": release_url}
+          if assets:
+              manifest["assets"] = assets
+
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
