@@ -90,9 +90,12 @@ SOFTWARE.
 
 ## Video Enhancer GLSL shaders (`assets/shaders/*.glsl`)
 
-- **Anime4K** (`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`, `Anime4K_Restore_CNN_VL.glsl`, `Anime4K_Upscale_CNN_x2_VL.glsl`):
+- **Anime4K** (`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`, `Anime4K_Restore_CNN_VL.glsl`, `Anime4K_Upscale_CNN_x2_VL.glsl`, `Anime4K_AutoDownscalePre_x2.glsl`, `Anime4K_AutoDownscalePre_x4.glsl`):
   - Source: https://github.com/bloc97/Anime4K (v4.0.1)
-  - Licence: MIT License.
+  - Licence: MIT License (`AutoDownscalePre` files are Unlicense).
+- **Adaptive Sharpen** (`adaptive-sharpen.glsl`):
+  - Source: https://gist.github.com/igv/8a77e4eb8276753b54bb94c1c50c317e (2021-10-17)
+  - Copyright (c) 2015-2021, bacondither. Licence: BSD 2-Clause License.
 - **FSRCNNX** (`FSRCNNX_x2_8-0-4-1.glsl`):
   - Source: https://github.com/igv/FSRCNN-TensorFlow (1.1)
   - Copyright (C) 2017-2021 igv. Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).

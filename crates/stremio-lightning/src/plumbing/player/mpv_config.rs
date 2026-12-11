@@ -92,3 +92,26 @@ pub(super) fn apply_config(mpv: &Mpv, settings: &PlayerConfig) {
         }
     }
 }
+
+pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
+    // CNN shaders (Anime4K, FSRCNNX) write signed negative/positive feature maps; rgba8
+    // clamps negatives to 0 and turns them into color tints, so switch to rgba16f when active.
+    let fbo = if glsl_shaders.is_empty() {
+        "rgba8"
+    } else {
+        "rgba16f"
+    };
+    let _ = mpv.set_property("fbo-format", fbo);
+    let _ = mpv.set_property("glsl-shaders", glsl_shaders);
+}
+
+pub(super) fn apply_smooth_motion(mpv: &Mpv, enabled: bool) {
+    if enabled {
+        let _ = mpv.set_property("video-sync", "display-resample");
+        let _ = mpv.set_property("interpolation", true);
+        let _ = mpv.set_property("tscale", "oversample");
+    } else {
+        let _ = mpv.set_property("interpolation", false);
+        let _ = mpv.set_property("video-sync", "audio");
+    }
+}

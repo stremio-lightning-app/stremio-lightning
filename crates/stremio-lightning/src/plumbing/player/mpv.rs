@@ -113,10 +113,10 @@ impl MpvSession {
         let _ = desired.muted.map(|m| self.set_prop("mute", m));
         let _ = desired.speed.map(|s| self.set_prop("speed", s));
         if let Some(shaders) = desired.glsl_shaders.as_deref() {
-            let _ = self.set_prop("glsl-shaders", shaders);
+            super::mpv_config::apply_shaders(&self.mpv, shaders);
         }
         if let Some(smooth) = desired.smooth_motion {
-            self.apply_smooth_motion(smooth);
+            super::mpv_config::apply_smooth_motion(&self.mpv, smooth);
         }
     }
 
@@ -125,20 +125,9 @@ impl MpvSession {
         glsl_shaders: &str,
         smooth_motion: bool,
     ) -> Result<(), String> {
-        let _ = self.set_prop("glsl-shaders", glsl_shaders);
-        self.apply_smooth_motion(smooth_motion);
+        super::mpv_config::apply_shaders(&self.mpv, glsl_shaders);
+        super::mpv_config::apply_smooth_motion(&self.mpv, smooth_motion);
         Ok(())
-    }
-
-    fn apply_smooth_motion(&self, enabled: bool) {
-        if enabled {
-            let _ = self.mpv.set_property("video-sync", "display-resample");
-            let _ = self.mpv.set_property("interpolation", true);
-            let _ = self.mpv.set_property("tscale", "oversample");
-        } else {
-            let _ = self.mpv.set_property("interpolation", false);
-            let _ = self.mpv.set_property("video-sync", "audio");
-        }
     }
 
     pub(crate) fn apply_scale(&self, scale: VideoScale) {

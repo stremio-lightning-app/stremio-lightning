@@ -24,9 +24,21 @@ const ANIME_UPSCALE_VL: (&str, &str) = (
     "Anime4K_Upscale_CNN_x2_VL.glsl",
     include_str!("../../assets/shaders/Anime4K_Upscale_CNN_x2_VL.glsl"),
 );
+const ANIME_DOWN_X2: (&str, &str) = (
+    "Anime4K_AutoDownscalePre_x2.glsl",
+    include_str!("../../assets/shaders/Anime4K_AutoDownscalePre_x2.glsl"),
+);
+const ANIME_DOWN_X4: (&str, &str) = (
+    "Anime4K_AutoDownscalePre_x4.glsl",
+    include_str!("../../assets/shaders/Anime4K_AutoDownscalePre_x4.glsl"),
+);
 const FSRCNNX: (&str, &str) = (
     "FSRCNNX_x2_8-0-4-1.glsl",
     include_str!("../../assets/shaders/FSRCNNX_x2_8-0-4-1.glsl"),
+);
+const ADAPTIVE_SHARPEN: (&str, &str) = (
+    "adaptive-sharpen.glsl",
+    include_str!("../../assets/shaders/adaptive-sharpen.glsl"),
 );
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,9 +75,23 @@ impl EnhancePreset {
     fn shaders(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Off => &[],
-            Self::Movie => &[FSRCNNX],
-            Self::AnimeFast => &[CLAMP_HIGHLIGHTS, ANIME_RESTORE_M, ANIME_UPSCALE_M],
-            Self::AnimeHq => &[CLAMP_HIGHLIGHTS, ANIME_RESTORE_VL, ANIME_UPSCALE_VL],
+            Self::Movie => &[FSRCNNX, ADAPTIVE_SHARPEN],
+            Self::AnimeFast => &[
+                CLAMP_HIGHLIGHTS,
+                ANIME_RESTORE_M,
+                ANIME_UPSCALE_M,
+                ANIME_DOWN_X2,
+                ANIME_DOWN_X4,
+                ANIME_UPSCALE_M,
+            ],
+            Self::AnimeHq => &[
+                CLAMP_HIGHLIGHTS,
+                ANIME_RESTORE_VL,
+                ANIME_UPSCALE_VL,
+                ANIME_DOWN_X2,
+                ANIME_DOWN_X4,
+                ANIME_UPSCALE_VL,
+            ],
         }
     }
 }
@@ -134,14 +160,19 @@ mod tests {
         let fast = mpv_glsl_shaders(&dir, EnhancePreset::AnimeFast).unwrap();
         let sep = if cfg!(windows) { ';' } else { ':' };
         let parts: Vec<&str> = fast.split(sep).collect();
-        assert_eq!(parts.len(), 3);
+        assert_eq!(parts.len(), 6);
         for part in parts {
             assert!(Path::new(part).is_file());
         }
 
         let movie = mpv_glsl_shaders(&dir, EnhancePreset::Movie).unwrap();
-        assert!(movie.ends_with("FSRCNNX_x2_8-0-4-1.glsl"));
-        assert!(Path::new(&movie).is_file());
+        let movie_parts: Vec<&str> = movie.split(sep).collect();
+        assert_eq!(movie_parts.len(), 2);
+        assert!(movie_parts[0].ends_with("FSRCNNX_x2_8-0-4-1.glsl"));
+        assert!(movie_parts[1].ends_with("adaptive-sharpen.glsl"));
+        for part in movie_parts {
+            assert!(Path::new(part).is_file());
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
