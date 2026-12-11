@@ -278,14 +278,13 @@ impl VideoPlayer {
             },
         )
     }
-    pub(crate) fn set_video_enhance(&self, shaders: String, smooth: bool) {
+    pub(crate) fn set_video_enhance(&self, shaders: String) {
         let pre = shaders.clone();
         let _ = self.set_preinit(
             move |d| {
                 d.glsl_shaders = Some(pre);
-                d.smooth_motion = Some(smooth);
             },
-            move |s| s.apply_video_enhance(&shaders, smooth),
+            move |s| s.apply_video_enhance(&shaders),
         );
     }
 

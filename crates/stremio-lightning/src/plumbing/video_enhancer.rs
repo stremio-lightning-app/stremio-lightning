@@ -100,8 +100,6 @@ impl EnhancePreset {
 pub struct VideoEnhancerSettings {
     #[serde(default)]
     pub preset: EnhancePreset,
-    #[serde(default)]
-    pub smooth_motion: bool,
 }
 
 /// Materializes embedded GLSL shaders for `preset` into `data_dir/shaders` and returns

@@ -115,18 +115,10 @@ impl MpvSession {
         if let Some(shaders) = desired.glsl_shaders.as_deref() {
             super::mpv_config::apply_shaders(&self.mpv, shaders);
         }
-        if let Some(smooth) = desired.smooth_motion {
-            super::mpv_config::apply_smooth_motion(&self.mpv, smooth);
-        }
     }
 
-    pub(crate) fn apply_video_enhance(
-        &self,
-        glsl_shaders: &str,
-        smooth_motion: bool,
-    ) -> Result<(), String> {
+    pub(crate) fn apply_video_enhance(&self, glsl_shaders: &str) -> Result<(), String> {
         super::mpv_config::apply_shaders(&self.mpv, glsl_shaders);
-        super::mpv_config::apply_smooth_motion(&self.mpv, smooth_motion);
         Ok(())
     }
 

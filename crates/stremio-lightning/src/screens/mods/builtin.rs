@@ -157,7 +157,7 @@ Builtin {
     id: "builtin:video-enhancer",
     name: "Video Enhancer",
     version: env!("CARGO_PKG_VERSION"),
-    description: "GPU video upscaling shaders (Movie / Anime4K) and smooth motion interpolation in the player.",
+    description: "GPU video upscaling shaders (Movie / Anime4K) in the player.",
     switch: Switch::VideoEnhancer,
     fields: &[],
 }];

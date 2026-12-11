@@ -1,13 +1,11 @@
-// Video Enhancer popover content for PlayerMenusPopup (GLSL presets + Smooth Motion).
+// Video Enhancer popover content for PlayerMenusPopup (GLSL upscaling presets).
 import { Theme } from "../theme.slint";
 import { LanguageRow } from "menu-rows.slint";
 
 export component PlayerEnhanceMenu inherits VerticalLayout {
     in property <length> rem-size;
     in property <string> preset: "off";
-    in property <bool> smooth-motion: false;
     callback set-preset(string);
-    callback set-smooth-motion(bool);
 
     padding: 1 * root.rem-size;
     spacing: 0.35 * root.rem-size;
@@ -44,21 +42,5 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         label: "Anime (HQ)";
         selected: root.preset == "anime-hq";
         clicked => { root.set-preset("anime-hq"); }
-    }
-
-    Rectangle { height: 0.35 * root.rem-size; }
-    Text {
-        height: 2.2 * root.rem-size;
-        text: "Motion";
-        font-size: 1 * root.rem-size;
-        font-weight: 700;
-        color: Theme.text;
-        vertical-alignment: center;
-    }
-    LanguageRow {
-        rem-size: root.rem-size;
-        label: "Smooth Motion (mpv)";
-        selected: root.smooth-motion;
-        clicked => { root.set-smooth-motion(!root.smooth-motion); }
     }
 }

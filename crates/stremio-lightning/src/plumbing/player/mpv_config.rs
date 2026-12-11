@@ -104,14 +104,3 @@ pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
     let _ = mpv.set_property("fbo-format", fbo);
     let _ = mpv.set_property("glsl-shaders", glsl_shaders);
 }
-
-pub(super) fn apply_smooth_motion(mpv: &Mpv, enabled: bool) {
-    if enabled {
-        let _ = mpv.set_property("video-sync", "display-resample");
-        let _ = mpv.set_property("interpolation", true);
-        let _ = mpv.set_property("tscale", "oversample");
-    } else {
-        let _ = mpv.set_property("interpolation", false);
-        let _ = mpv.set_property("video-sync", "audio");
-    }
-}

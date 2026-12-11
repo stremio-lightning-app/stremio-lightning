@@ -27,7 +27,6 @@ export component PlayerMenusPopup inherits Rectangle {
     in-out property <string> skip-end;
     in property <string> skip-notice;
     in property <string> enhance-preset;
-    in property <bool> smooth-motion;
 
     callback set-speed(float);
     callback select-audio(string);
@@ -41,7 +40,6 @@ export component PlayerMenusPopup inherits Rectangle {
     callback submit-skip(string, string, string);
     callback vote-skip(string, bool);
     callback set-enhance-preset(string);
-    callback set-smooth-motion(bool);
 
     property <length> menu-padding: 1 * root.rem-size;
     property <length> menu-gap: 0.25 * root.rem-size;
@@ -70,7 +68,7 @@ export component PlayerMenusPopup inherits Rectangle {
         : 22 * root.rem-size;
     height: root.menu == "speed" ? root.rem-size * 12.6
         : root.menu == "skip" ? root.rem-size * 15.4 + root.skip-rows-height
-        : root.menu == "enhance" ? root.rem-size * 26.7
+        : root.menu == "enhance" ? root.rem-size * 19.6
         : root.menu == "subtitles" ? root.menu-max
         : root.menu == "audio"
         ? Math.min(root.menu-header + root.rows-height(root.audio-tracks.length), root.menu-max)
@@ -152,9 +150,7 @@ export component PlayerMenusPopup inherits Rectangle {
         if root.menu == "enhance": PlayerEnhanceMenu {
             rem-size: root.rem-size;
             preset: root.enhance-preset;
-            smooth-motion: root.smooth-motion;
             set-preset(id) => { root.set-enhance-preset(id); }
-            set-smooth-motion(on) => { root.set-smooth-motion(on); }
         }
 
         if root.menu == "skip": PlayerSkipPanel {

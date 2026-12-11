@@ -16,7 +16,6 @@ pub(crate) struct DesiredSettings {
     pub(crate) muted: Option<bool>,
     pub(crate) speed: Option<f64>,
     pub(crate) glsl_shaders: Option<String>,
-    pub(crate) smooth_motion: Option<bool>,
 }
 
 impl Default for DesiredSettings {
@@ -27,7 +26,6 @@ impl Default for DesiredSettings {
             muted: None,
             speed: None,
             glsl_shaders: None,
-            smooth_motion: None,
         }
     }
 }
