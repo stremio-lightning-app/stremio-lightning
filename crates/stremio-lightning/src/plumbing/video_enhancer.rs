@@ -16,6 +16,14 @@ const ANIME_UPSCALE_M: (&str, &str) = (
     "Anime4K_Upscale_CNN_x2_M.glsl",
     include_str!("../../assets/shaders/Anime4K_Upscale_CNN_x2_M.glsl"),
 );
+const ANIME_RESTORE_L: (&str, &str) = (
+    "Anime4K_Restore_CNN_L.glsl",
+    include_str!("../../assets/shaders/Anime4K_Restore_CNN_L.glsl"),
+);
+const ANIME_UPSCALE_L: (&str, &str) = (
+    "Anime4K_Upscale_CNN_x2_L.glsl",
+    include_str!("../../assets/shaders/Anime4K_Upscale_CNN_x2_L.glsl"),
+);
 const ANIME_RESTORE_VL: (&str, &str) = (
     "Anime4K_Restore_CNN_VL.glsl",
     include_str!("../../assets/shaders/Anime4K_Restore_CNN_VL.glsl"),
@@ -68,6 +76,7 @@ pub enum EnhancePreset {
     MovieFast,
     MovieHq,
     AnimeFast,
+    AnimeBalanced,
     AnimeHq,
 }
 
@@ -81,6 +90,7 @@ impl EnhancePreset {
             Self::MovieFast => "movie-fast",
             Self::MovieHq => "movie-hq",
             Self::AnimeFast => "anime-fast",
+            Self::AnimeBalanced => "anime-balanced",
             Self::AnimeHq => "anime-hq",
         }
     }
@@ -93,6 +103,7 @@ impl EnhancePreset {
             "movie" | "movie-fast" => Self::MovieFast,
             "movie-hq" => Self::MovieHq,
             "anime-fast" => Self::AnimeFast,
+            "anime-balanced" => Self::AnimeBalanced,
             "anime-hq" => Self::AnimeHq,
             _ => Self::Off,
         }
@@ -112,6 +123,14 @@ impl EnhancePreset {
                 ANIME_DOWN_X2,
                 ANIME_DOWN_X4,
                 ANIME_UPSCALE_M,
+            ],
+            Self::AnimeBalanced => &[
+                CLAMP_HIGHLIGHTS,
+                ANIME_RESTORE_L,
+                ANIME_UPSCALE_L,
+                ANIME_DOWN_X2,
+                ANIME_DOWN_X4,
+                ANIME_UPSCALE_L,
             ],
             Self::AnimeHq => &[
                 CLAMP_HIGHLIGHTS,
@@ -186,6 +205,10 @@ mod tests {
             EnhancePreset::from_id("anime-fast"),
             EnhancePreset::AnimeFast
         );
+        assert_eq!(
+            EnhancePreset::from_id("anime-balanced"),
+            EnhancePreset::AnimeBalanced
+        );
         assert_eq!(EnhancePreset::from_id("anime-hq"), EnhancePreset::AnimeHq);
         assert_eq!(EnhancePreset::from_id("off"), EnhancePreset::Off);
         assert_eq!(EnhancePreset::from_id("unknown"), EnhancePreset::Off);
@@ -237,11 +260,17 @@ mod tests {
             }
         }
 
-        let fast = mpv_glsl_shaders(&dir, EnhancePreset::AnimeFast).unwrap();
-        let parts: Vec<&str> = fast.split(sep).collect();
-        assert_eq!(parts.len(), 6);
-        for part in parts {
-            assert!(Path::new(part).is_file());
+        for preset in [
+            EnhancePreset::AnimeFast,
+            EnhancePreset::AnimeBalanced,
+            EnhancePreset::AnimeHq,
+        ] {
+            let chain = mpv_glsl_shaders(&dir, preset).unwrap();
+            let parts: Vec<&str> = chain.split(sep).collect();
+            assert_eq!(parts.len(), 6);
+            for part in parts {
+                assert!(Path::new(part).is_file());
+            }
         }
 
         let _ = std::fs::remove_dir_all(&dir);

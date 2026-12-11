@@ -90,7 +90,7 @@ SOFTWARE.
 
 ## Video Enhancer GLSL shaders (`assets/shaders/*.glsl`)
 
-- **Anime4K** (`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`, `Anime4K_Restore_CNN_VL.glsl`, `Anime4K_Upscale_CNN_x2_VL.glsl`, `Anime4K_AutoDownscalePre_x2.glsl`, `Anime4K_AutoDownscalePre_x4.glsl`):
+- **Anime4K** (`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`, `Anime4K_Restore_CNN_L.glsl`, `Anime4K_Upscale_CNN_x2_L.glsl`, `Anime4K_Restore_CNN_VL.glsl`, `Anime4K_Upscale_CNN_x2_VL.glsl`, `Anime4K_AutoDownscalePre_x2.glsl`, `Anime4K_AutoDownscalePre_x4.glsl`):
   - Source: https://github.com/bloc97/Anime4K (v4.0.1)
   - Licence: MIT License (`AutoDownscalePre` files are Unlicense).
 - **Adaptive Sharpen** (`adaptive-sharpen.glsl`):

@@ -103,12 +103,14 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
 
     property <bool> is-movie: root.preset == "movie-light" || root.preset == "movie-film"
         || root.preset == "movie-fast" || root.preset == "movie-hq";
-    property <bool> is-anime: root.preset == "anime-fast" || root.preset == "anime-hq";
+    property <bool> is-anime: root.preset == "anime-fast" || root.preset == "anime-balanced"
+        || root.preset == "anime-hq";
     property <string> movie-label: root.preset == "movie-light" ? "Light"
         : root.preset == "movie-film" ? "Film"
         : root.preset == "movie-fast" ? "Fast"
         : root.preset == "movie-hq" ? "HQ" : "Select";
     property <string> anime-label: root.preset == "anime-fast" ? "Fast"
+        : root.preset == "anime-balanced" ? "Balanced"
         : root.preset == "anime-hq" ? "HQ" : "Select";
 
     padding: 1 * root.rem-size;
@@ -220,6 +222,13 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "Anime4K M";
                     selected: root.preset == "anime-fast";
                     clicked => { root.set-preset("anime-fast"); }
+                }
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "Balanced";
+                    hint: "Anime4K L";
+                    selected: root.preset == "anime-balanced";
+                    clicked => { root.set-preset("anime-balanced"); }
                 }
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
