@@ -9,12 +9,14 @@ mod mpv_config;
 
 pub(crate) use mpv::MpvSession;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct DesiredSettings {
     pub(crate) scale: stremio_core::types::player::VideoScale,
     pub(crate) volume: Option<f64>,
     pub(crate) muted: Option<bool>,
     pub(crate) speed: Option<f64>,
+    pub(crate) glsl_shaders: Option<String>,
+    pub(crate) smooth_motion: Option<bool>,
 }
 
 impl Default for DesiredSettings {
@@ -24,6 +26,8 @@ impl Default for DesiredSettings {
             volume: None,
             muted: None,
             speed: None,
+            glsl_shaders: None,
+            smooth_motion: None,
         }
     }
 }
