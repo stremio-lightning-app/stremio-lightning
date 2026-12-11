@@ -90,7 +90,8 @@ pub(crate) fn mpv_glsl_shaders(data_dir: &Path, preset: EnhancePreset) -> Result
     let mut paths = Vec::with_capacity(entries.len());
     for &(name, contents) in entries {
         let path = dir.join(name);
-        if !path.is_file() {
+        let stale = std::fs::read(&path).ok().as_deref() != Some(contents.as_bytes());
+        if stale {
             std::fs::write(&path, contents)
                 .map_err(|e| format!("Failed to write shader {name}: {e}"))?;
         }

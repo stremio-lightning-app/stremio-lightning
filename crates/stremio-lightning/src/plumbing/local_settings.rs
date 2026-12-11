@@ -179,14 +179,28 @@ mod tests {
         assert!(!extras.wrap_streams);
         assert!(!extras.pause_on_lost_focus);
         assert!(extras.dismissed_update_version.is_none());
+        assert!(!extras.video_enhancer);
+        assert_eq!(extras.video_enhancer_settings.preset, EnhancePreset::Off);
+        assert!(!extras.video_enhancer_settings.smooth_motion);
         extras.wrap_streams = true;
         extras.pause_on_lost_focus = true;
         extras.dismissed_update_version = Some("0.3.0".into());
+        extras.video_enhancer = true;
+        extras.video_enhancer_settings = VideoEnhancerSettings {
+            preset: EnhancePreset::AnimeHq,
+            smooth_motion: true,
+        };
         extras.save(&dir);
         let reloaded = LocalExtras::load(&dir);
         assert!(reloaded.wrap_streams);
         assert!(reloaded.pause_on_lost_focus);
         assert_eq!(reloaded.dismissed_update_version.as_deref(), Some("0.3.0"));
+        assert!(reloaded.video_enhancer);
+        assert_eq!(
+            reloaded.video_enhancer_settings.preset,
+            EnhancePreset::AnimeHq
+        );
+        assert!(reloaded.video_enhancer_settings.smooth_motion);
 
         let legacy = dir.join("legacy");
         std::fs::create_dir_all(&legacy).unwrap();

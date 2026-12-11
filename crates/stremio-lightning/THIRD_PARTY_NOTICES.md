@@ -88,3 +88,16 @@ SOFTWARE.
   https://creativecommons.org/licenses/by/3.0/
 - Taken from stremio-web (`assets/images/subtitles_preview.jpg`) for the Settings subtitles preview.
 
+## Video Enhancer GLSL shaders (`assets/shaders/*.glsl`)
+
+- **Anime4K** (`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`, `Anime4K_Restore_CNN_VL.glsl`, `Anime4K_Upscale_CNN_x2_VL.glsl`):
+  - Source: https://github.com/bloc97/Anime4K (v4.0.1)
+  - Licence: MIT License.
+- **FSRCNNX** (`FSRCNNX_x2_8-0-4-1.glsl`):
+  - Source: https://github.com/igv/FSRCNN-TensorFlow (1.1)
+  - Copyright (C) 2017-2021 igv. Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
+
+## Lucide Icon (`ui/icons/sparkles.svg`)
+
+- Source: Lucide Icons (`sparkles`), https://lucide.dev
+- Licence: ISC License.

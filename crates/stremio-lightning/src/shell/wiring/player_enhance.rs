@@ -7,31 +7,33 @@ use crate::plumbing::{logs, video_enhancer};
 use crate::{MainWindow, PlayerUi};
 
 impl Wiring {
-    pub(crate) fn apply_video_enhancer(&self) {
+    pub(crate) fn apply_video_enhancer(&self, force_mpv: bool) {
         let (enabled, settings) = {
             let extras = self.app.local_extras();
             (extras.video_enhancer, extras.video_enhancer_settings)
         };
-        let active_preset = if enabled {
-            settings.preset
-        } else {
-            video_enhancer::EnhancePreset::Off
-        };
-        let active_smooth = enabled && settings.smooth_motion;
-
-        let shaders = match video_enhancer::mpv_glsl_shaders(self.app.data_dir(), active_preset) {
-            Ok(list) => list,
-            Err(error) => {
-                self.app.logs().record(
-                    logs::Source::App,
-                    "VideoEnhancer",
-                    logs::Level::Warn,
-                    &error,
-                );
-                String::new()
-            }
-        };
-        self.video.set_video_enhance(shaders, active_smooth);
+        if enabled || force_mpv {
+            let active_preset = if enabled {
+                settings.preset
+            } else {
+                video_enhancer::EnhancePreset::Off
+            };
+            let active_smooth = enabled && settings.smooth_motion;
+            let shaders = match video_enhancer::mpv_glsl_shaders(self.app.data_dir(), active_preset)
+            {
+                Ok(list) => list,
+                Err(error) => {
+                    self.app.logs().record(
+                        logs::Source::App,
+                        "VideoEnhancer",
+                        logs::Level::Warn,
+                        &error,
+                    );
+                    String::new()
+                }
+            };
+            self.video.set_video_enhance(shaders, active_smooth);
+        }
 
         let preset_id = settings.preset.as_id().to_owned();
         if let Some(window) = self.window.upgrade() {
@@ -52,7 +54,7 @@ impl Wiring {
             extras.video_enhancer_settings.preset = preset;
             extras.save(self.app.data_dir());
         }
-        self.apply_video_enhancer();
+        self.apply_video_enhancer(true);
     }
 
     fn set_smooth_motion(&self, enabled: bool) {
@@ -61,7 +63,7 @@ impl Wiring {
             extras.video_enhancer_settings.smooth_motion = enabled;
             extras.save(self.app.data_dir());
         }
-        self.apply_video_enhancer();
+        self.apply_video_enhancer(true);
     }
 }
 
