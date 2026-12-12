@@ -105,10 +105,13 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
     in property <length> rem-size;
     in property <string> preset: "off";
     in-out property <int> focus-index: -1;
+    in property <int> activate-trigger: 0;
     in-out property <string> open-group: "";
     callback set-preset(string);
 
-    public function activate-focused() {
+    changed activate-trigger => { root.activate-focused(); }
+
+    function activate-focused() {
         if (root.focus-index == 0) { root.set-preset("off"); }
         else if (root.focus-index == 1) { root.open-group = root.open-group == "movie" ? "" : "movie"; }
         else if (root.open-group == "movie") {

@@ -14,6 +14,7 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
     in property <float> subtitles-size;
     in property <float> subtitles-position;
     in property <int> focus-index: -1;
+    in property <int> activate-trigger: 0;
 
     callback choose-language(string);
     callback choose-subtitles(string);
@@ -21,7 +22,9 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
     callback step-subtitles-size(int);
     callback step-subtitles-position(int);
 
-    public function activate-focused() {
+    changed activate-trigger => { root.activate-focused(); }
+
+    function activate-focused() {
         if (root.focus-index == 0) { root.choose-language(""); }
         else if (root.focus-index <= root.subtitle-languages.length) {
             root.choose-language(root.subtitle-languages[root.focus-index - 1].code);
