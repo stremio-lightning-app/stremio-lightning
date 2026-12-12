@@ -58,7 +58,7 @@ impl Wiring {
         self.recorded(kind, &filename, notice.as_ref());
         match kind {
             mods::catalogue::Kind::Plugin if filename == "builtin:video-enhancer" => {
-                self.apply_video_enhancer(true);
+                self.apply_video_enhancer(!enabled);
             }
             mods::catalogue::Kind::Plugin => {}
             mods::catalogue::Kind::Theme => self.apply_themes(),
