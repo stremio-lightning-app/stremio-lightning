@@ -72,11 +72,12 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
                 padding-right: 1 * root.rem-size;
                 padding-bottom: 1 * root.rem-size;
                 alignment: start;
-                for track in root.subtitle-variants: TrackRow {
+                for track[idx] in root.subtitle-variants: TrackRow {
                     rem-size: root.rem-size;
                     primary: track.title;
                     secondary: track.origin != "" ? track.origin : (track.external ? "External" : "Embedded");
                     selected: track.selected;
+                    focused: root.focus-index == idx;
                     clicked => { root.choose-subtitles(track.id); }
                 }
             }

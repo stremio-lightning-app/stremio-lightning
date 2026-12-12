@@ -28,11 +28,14 @@ export component LanguageRow inherits Rectangle {
     in property <length> rem-size;
     in property <string> label;
     in property <bool> selected;
+    in property <bool> focused: false;
     callback clicked;
 
     height: 3.5 * root.rem-size;
     border-radius: 0.75 * root.rem-size;
-    background: touch.has-hover || root.selected ? Theme.overlay : transparent;
+    border-width: root.focused ? 1.5px : 0px;
+    border-color: Theme.accent;
+    background: touch.has-hover || root.selected || root.focused ? Theme.overlay : transparent;
 
     HorizontalLayout {
         width: parent.width;
@@ -70,11 +73,14 @@ export component TrackRow inherits Rectangle {
     in property <string> primary;
     in property <string> secondary;
     in property <bool> selected;
+    in property <bool> focused: false;
     callback clicked;
 
     height: 4 * root.rem-size;
     border-radius: 0.75 * root.rem-size;
-    background: touch.has-hover || root.selected ? Theme.overlay : transparent;
+    border-width: root.focused ? 1.5px : 0px;
+    border-color: Theme.accent;
+    background: touch.has-hover || root.selected || root.focused ? Theme.overlay : transparent;
 
     HorizontalLayout {
         width: parent.width;
@@ -198,13 +204,16 @@ export component SettingsStepper inherits VerticalLayout {
 export component OptionRow inherits Rectangle {
     in property <length> rem-size;
     in property <PlayerOption> option;
+    in property <bool> focused: false;
     callback clicked;
 
     property <image> glyph: root.option.action == "copy-magnet" ? @image-url("../icons/magnet-link.svg")
         : (root.option.action == "copy-stream" ? @image-url("../icons/link.svg") : @image-url("../icons/download.svg"));
     height: 3.5 * root.rem-size;
     border-radius: 0.75 * root.rem-size;
-    background: touch.has-hover ? Theme.overlay : transparent;
+    border-width: root.focused ? 1.5px : 0px;
+    border-color: Theme.accent;
+    background: touch.has-hover || root.focused ? Theme.overlay : transparent;
 
     HorizontalLayout {
         padding-left: 1 * root.rem-size;
