@@ -1,7 +1,5 @@
 use super::*;
 
-use super::*;
-
 #[test]
 fn parses_preset_ids_and_defaults_unknown_to_off() {
     assert_eq!(
@@ -29,6 +27,18 @@ fn parses_preset_ids_and_defaults_unknown_to_off() {
     assert_eq!(EnhancePreset::from_id("anime-hq"), EnhancePreset::AnimeHq);
     assert_eq!(EnhancePreset::from_id("off"), EnhancePreset::Off);
     assert_eq!(EnhancePreset::from_id("unknown"), EnhancePreset::Off);
+    for preset in [
+        EnhancePreset::Off,
+        EnhancePreset::MovieLight,
+        EnhancePreset::MovieFilm,
+        EnhancePreset::MovieFast,
+        EnhancePreset::MovieHq,
+        EnhancePreset::AnimeFast,
+        EnhancePreset::AnimeBalanced,
+        EnhancePreset::AnimeHq,
+    ] {
+        assert_eq!(EnhancePreset::from_id(preset.as_id()), preset);
+    }
 }
 
 #[test]
@@ -67,25 +77,45 @@ fn materializes_shaders_and_formats_mpv_list() {
                 "adaptive-sharpen.glsl",
             ],
         ),
+        (
+            EnhancePreset::AnimeFast,
+            vec![
+                "Anime4K_Clamp_Highlights.glsl",
+                "Anime4K_Restore_CNN_M.glsl",
+                "Anime4K_Upscale_CNN_x2_M.glsl",
+                "Anime4K_AutoDownscalePre_x2.glsl",
+                "Anime4K_AutoDownscalePre_x4.glsl",
+                "Anime4K_Upscale_CNN_x2_M.glsl",
+            ],
+        ),
+        (
+            EnhancePreset::AnimeBalanced,
+            vec![
+                "Anime4K_Clamp_Highlights.glsl",
+                "Anime4K_Restore_CNN_L.glsl",
+                "Anime4K_Upscale_CNN_x2_L.glsl",
+                "Anime4K_AutoDownscalePre_x2.glsl",
+                "Anime4K_AutoDownscalePre_x4.glsl",
+                "Anime4K_Upscale_CNN_x2_L.glsl",
+            ],
+        ),
+        (
+            EnhancePreset::AnimeHq,
+            vec![
+                "Anime4K_Clamp_Highlights.glsl",
+                "Anime4K_Restore_CNN_VL.glsl",
+                "Anime4K_Upscale_CNN_x2_VL.glsl",
+                "Anime4K_AutoDownscalePre_x2.glsl",
+                "Anime4K_AutoDownscalePre_x4.glsl",
+                "Anime4K_Upscale_CNN_x2_VL.glsl",
+            ],
+        ),
     ] {
         let list = mpv_glsl_shaders(&dir, preset).unwrap();
         let parts: Vec<&str> = list.split(sep).collect();
         assert_eq!(parts.len(), expected_files.len());
         for (part, expected) in parts.iter().zip(expected_files.iter()) {
             assert!(part.ends_with(expected));
-            assert!(Path::new(part).is_file());
-        }
-    }
-
-    for preset in [
-        EnhancePreset::AnimeFast,
-        EnhancePreset::AnimeBalanced,
-        EnhancePreset::AnimeHq,
-    ] {
-        let chain = mpv_glsl_shaders(&dir, preset).unwrap();
-        let parts: Vec<&str> = chain.split(sep).collect();
-        assert_eq!(parts.len(), 6);
-        for part in parts {
             assert!(Path::new(part).is_file());
         }
     }
