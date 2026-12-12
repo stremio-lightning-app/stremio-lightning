@@ -168,7 +168,7 @@ export component ModsContent inherits Rectangle {
                         width: root.page-width - 8px;
                         rem-size: root.rem-size;
                         data: entry;
-                        software-gl: entry.id == "builtin:video-enhancer" && ModsUi.software-gl;
+                        software-gl: entry.needs-gpu && ModsUi.software-gl;
                         toggle => { ModsUi.toggle-mod(entry.filename, !entry.enabled); }
                         remove => { ModsUi.remove-mod(entry.filename); }
                         dismiss => { ModsUi.dismiss-remove(); }

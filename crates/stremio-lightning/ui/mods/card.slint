@@ -1,5 +1,6 @@
 // Plugin and theme catalogue card view for the Mods section.
 import { ClassStyles } from "../class-styles.slint";
+import { SoftwareGlBanner } from "../primitives/software-gl-banner.slint";
 import { Theme } from "../theme.slint";
 import { ModCardData } from "types.slint";
 
@@ -117,7 +118,7 @@ export component ModCardView inherits Rectangle {
     property <length> body-height: (root.data.description == "" ? 0px : 2 * root.rem-size)
         + (root.data.unreadable == "" ? 0px : 2 * root.rem-size)
         + root.data.warnings.length * 1.2 * root.rem-size
-        + (root.software-gl ? 2.6 * root.rem-size : 0px);
+        + (root.software-gl ? sw-gl-banner.height + 0.3 * root.rem-size : 0px);
     property <length> body-end: root.pad + 4.4 * root.rem-size + root.body-height;
     height: Math.max(
         10 * root.rem-size,
@@ -206,26 +207,13 @@ export component ModCardView inherits Rectangle {
             opacity: ClassStyles.opacity-or(ClassStyles.mod-warning, 1.0);
             visible: !ClassStyles.mod-warning.hidden;
         }
-        if root.software-gl: Rectangle {
+        sw-gl-banner := SoftwareGlBanner {
             x: root.pad;
             y: mod-unreadable.y + (root.data.unreadable == "" ? 0px : 2 * root.rem-size)
                 + root.data.warnings.length * 1.2 * root.rem-size + 0.15 * root.rem-size;
             width: root.text-width;
-            height: 2.3 * root.rem-size;
-            border-radius: 0.45 * root.rem-size;
-            background: #f59e0b1a;
-            border-width: 1px;
-            border-color: #f59e0b55;
-            Text {
-                x: 0.65 * root.rem-size;
-                width: parent.width - 1.3 * root.rem-size;
-                height: parent.height;
-                text: "No hardware GPU detected. Shaders may be slow or unstable.";
-                font-size: 0.85 * root.rem-size;
-                color: #fbbf24;
-                wrap: word-wrap;
-                vertical-alignment: center;
-            }
+            rem-size: root.rem-size;
+            active: root.software-gl;
         }
 
         mod-toggle-container := Rectangle {

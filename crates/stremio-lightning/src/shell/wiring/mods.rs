@@ -83,6 +83,15 @@ impl Wiring {
         }
     }
 
+    pub(crate) fn set_software_gl(&self, is_software: bool) {
+        if let Some(window) = self.window.upgrade() {
+            window
+                .global::<PlayerUi>()
+                .set_enhance_software_gl(is_software);
+            window.global::<ModsUi>().set_software_gl(is_software);
+        }
+    }
+
     pub(crate) fn init_mods(&self) {
         self.apply_skip_submit_button();
         self.apply_video_enhancer(false);

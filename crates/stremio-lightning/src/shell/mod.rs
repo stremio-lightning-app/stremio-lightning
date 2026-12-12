@@ -191,6 +191,8 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         // `ATTACHED` weak entry stays valid for the exact lifetime of `window`.
         let wiring_vid = Rc::clone(&wiring);
         video.listen(move |status| wiring_vid.playback_changed(status));
+        let wiring_gl = Rc::clone(&wiring);
+        video.listen_renderer(move |is_software| wiring_gl.set_software_gl(is_software));
     }
 
     let initial_settings = app.settings().view();

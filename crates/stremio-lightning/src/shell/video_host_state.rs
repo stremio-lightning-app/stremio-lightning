@@ -2,17 +2,18 @@
 
 use std::rc::Rc;
 
-use slint::{ComponentHandle, GraphicsAPI, Weak};
+use slint::{GraphicsAPI, Weak};
 
 use crate::plumbing::logs::Logs;
 use crate::plumbing::player::{
     is_software_gl_renderer, player_unavailable, DesiredSettings, MpvSession, PlayerConfig, Status,
 };
-use crate::{MainWindow, ModsUi, PlayerUi};
+use crate::MainWindow;
 
 const UNAVAILABLE: &str = "video playback is not available in this window";
 
 pub(super) type StatusListener = Rc<dyn Fn(Status)>;
+pub(super) type RendererListener = Rc<dyn Fn(bool)>;
 
 #[derive(Default)]
 pub(super) struct HostState {
@@ -26,10 +27,11 @@ pub(super) struct HostState {
     pub(super) showing: bool,
     pub(super) status: Status,
     pub(super) listener: Option<StatusListener>,
+    pub(super) renderer_listener: Option<RendererListener>,
 }
 
 impl HostState {
-    pub(super) fn on_setup(&mut self, api: &GraphicsAPI<'_>, weak: &Weak<MainWindow>) {
+    pub(super) fn on_setup(&mut self, api: &GraphicsAPI<'_>) {
         let is_software = match api {
             GraphicsAPI::NativeOpenGL { get_proc_address } => {
                 self.gl_available = true;
@@ -41,18 +43,16 @@ impl HostState {
                 false
             }
         };
-        if let Some(w) = weak.upgrade() {
-            w.global::<PlayerUi>().set_enhance_software_gl(is_software);
-            w.global::<ModsUi>().set_software_gl(is_software);
+        if let Some(listener) = self.renderer_listener.as_ref() {
+            listener(is_software);
         }
     }
 
-    pub(super) fn on_teardown(&mut self, weak: &Weak<MainWindow>) {
+    pub(super) fn on_teardown(&mut self) {
         self.gl_available = false;
         drop(self.session.take());
-        if let Some(w) = weak.upgrade() {
-            w.global::<PlayerUi>().set_enhance_software_gl(false);
-            w.global::<ModsUi>().set_software_gl(false);
+        if let Some(listener) = self.renderer_listener.as_ref() {
+            listener(false);
         }
     }
 

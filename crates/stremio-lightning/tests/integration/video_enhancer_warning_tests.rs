@@ -34,10 +34,18 @@ fn mods_plugins_shows_software_gl_warning_before_video_enhancer_is_enabled() {
     assert_eq!(window.get_section(), Section::Mods);
 
     let plugins = window.global::<ModsUi>().get_data().plugins;
-    let enhancer = (0..plugins.row_count())
+    let cards: Vec<_> = (0..plugins.row_count())
         .filter_map(|i| plugins.row_data(i))
+        .collect();
+    let enhancer = cards
+        .iter()
         .find(|c| c.filename == "builtin:video-enhancer")
         .expect("Video Enhancer card");
+    assert!(enhancer.needs_gpu);
+    assert!(cards
+        .iter()
+        .filter(|c| c.filename != "builtin:video-enhancer")
+        .all(|c| !c.needs_gpu));
     assert!(!enhancer.enabled);
     assert!(!ui_driver::texts(window).iter().any(|t| t == WARNING));
 

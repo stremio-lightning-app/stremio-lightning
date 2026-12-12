@@ -1,4 +1,5 @@
 // Video Enhancer popover content for PlayerMenusPopup (Off + Movie/Anime dropdowns).
+import { SoftwareGlBanner } from "../primitives/software-gl-banner.slint";
 import { Theme } from "../theme.slint";
 import { LanguageRow } from "menu-rows.slint";
 
@@ -127,25 +128,9 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         vertical-alignment: center;
     }
 
-    if root.software-gl: Rectangle {
-        min-height: 2.8 * root.rem-size;
-        border-radius: 0.55 * root.rem-size;
-        background: #f59e0b1a;
-        border-width: 1px;
-        border-color: #f59e0b55;
-        VerticalLayout {
-            padding-left: 0.65 * root.rem-size;
-            padding-right: 0.65 * root.rem-size;
-            padding-top: 0.4 * root.rem-size;
-            padding-bottom: 0.4 * root.rem-size;
-            alignment: center;
-            Text {
-                text: "No hardware GPU detected. Shaders may be slow or unstable.";
-                font-size: 0.78 * root.rem-size;
-                color: #fbbf24;
-                wrap: word-wrap;
-            }
-        }
+    if root.software-gl: SoftwareGlBanner {
+        rem-size: root.rem-size;
+        text-size: 0.78 * root.rem-size;
     }
 
     LanguageRow {

@@ -41,6 +41,7 @@ pub(crate) fn mods_view(data: &crate::screens::mods::Data) -> ModsViewData {
             state: state.into(),
             removable: card.removable,
             has_settings: card.has_settings,
+            needs_gpu: card.needs_gpu,
         }
     };
     ModsViewData {

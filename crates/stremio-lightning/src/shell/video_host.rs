@@ -34,9 +34,9 @@ impl VideoPlayer {
             move |rendering, api| {
                 let mut host = state.borrow_mut();
                 match rendering {
-                    RenderingState::RenderingSetup => host.on_setup(api, &weak),
+                    RenderingState::RenderingSetup => host.on_setup(api),
                     RenderingState::BeforeRendering => host.on_before_rendering(api, &weak, &logs),
-                    RenderingState::RenderingTeardown => host.on_teardown(&weak),
+                    RenderingState::RenderingTeardown => host.on_teardown(),
                     _ => {}
                 }
             }
@@ -72,6 +72,10 @@ impl VideoPlayer {
 
     pub(crate) fn listen(&self, listener: impl Fn(Status) + 'static) {
         self.state.borrow_mut().listener = Some(Rc::new(listener));
+    }
+
+    pub(crate) fn listen_renderer(&self, listener: impl Fn(bool) + 'static) {
+        self.state.borrow_mut().renderer_listener = Some(Rc::new(listener));
     }
     pub(crate) fn show(&self, showing: bool) {
         self.state.borrow_mut().showing = showing;
