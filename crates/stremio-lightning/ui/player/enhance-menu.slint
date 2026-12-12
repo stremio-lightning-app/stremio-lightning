@@ -128,20 +128,23 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
     }
 
     if root.software-gl: Rectangle {
-        height: 2.8 * root.rem-size;
+        min-height: 2.8 * root.rem-size;
         border-radius: 0.55 * root.rem-size;
         background: #f59e0b1a;
         border-width: 1px;
         border-color: #f59e0b55;
-        Text {
-            x: 0.65 * root.rem-size;
-            width: parent.width - 1.3 * root.rem-size;
-            height: parent.height;
-            text: "No hardware GPU detected. Shaders may be slow or unstable.";
-            font-size: 0.78 * root.rem-size;
-            color: #fbbf24;
-            wrap: word-wrap;
-            vertical-alignment: center;
+        VerticalLayout {
+            padding-left: 0.65 * root.rem-size;
+            padding-right: 0.65 * root.rem-size;
+            padding-top: 0.4 * root.rem-size;
+            padding-bottom: 0.4 * root.rem-size;
+            alignment: center;
+            Text {
+                text: "No hardware GPU detected. Shaders may be slow or unstable.";
+                font-size: 0.78 * root.rem-size;
+                color: #fbbf24;
+                wrap: word-wrap;
+            }
         }
     }
 

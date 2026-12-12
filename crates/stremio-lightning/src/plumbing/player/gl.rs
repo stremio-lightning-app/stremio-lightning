@@ -30,11 +30,16 @@ pub(crate) fn is_software_renderer_name(name: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
-pub(crate) fn is_software_gl_renderer(lookup: GlLookup<'_>) -> bool {
+/// Queries `GL_RENDERER` and reports whether the active OpenGL driver is a software rasterizer.
+///
+/// # Safety
+/// The caller must ensure the host OpenGL context is current on the calling thread and
+/// `lookup` resolves valid function pointers for that context.
+pub(crate) unsafe fn is_software_gl_renderer(lookup: GlLookup<'_>) -> bool {
     let Some(get_string) = loaded::<GlGetString>(gl_proc(&lookup, "glGetString")) else {
         return false;
     };
-    // SAFETY: called during RenderingSetup while the host OpenGL context is current.
+    // SAFETY: caller guarantees the host OpenGL context is current.
     let ptr = unsafe { get_string(GL_RENDERER) };
     if ptr.is_null() {
         return false;
