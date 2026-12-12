@@ -1,9 +1,10 @@
 // Popup menus container for the Player screen (Speed, Enhance, AniSkip, Audio, Subtitles, Options).
 import { Theme } from "../theme.slint";
-import { MenuHeader, OptionRow, TrackRow } from "menu-rows.slint";
+import { MenuHeader } from "menu-rows.slint";
 import { PlayerEnhanceMenu } from "enhance-menu.slint";
+import { AudioTrackList, PlayerOptionsList } from "list-menus.slint";
 import { PlayerSkipPanel } from "skip-panel.slint";
-import { PlayerSlider } from "slider.slint";
+import { PlayerSpeedMenu } from "speed-menu.slint";
 import { PlayerSubtitlesMenu } from "subtitles-menu.slint";
 import { LanguageOption, PlayerMenu, PlayerOption, PlayerTrack, SkipRow } from "types.slint";
 
@@ -30,19 +31,46 @@ export component PlayerMenusPopup inherits Rectangle {
     in property <bool> enhance-software-gl;
 
     property <string> enhance-group: "";
+    property <int> focus-index: -1;
+    property <int> activate-trigger: 0;
+    property <int> step-trigger: 0;
+    property <int> step-delta: 0;
+    property <int> sub-col-jump-trigger: 0;
+    property <int> sub-col-jump-dir: 0;
+    property <[float]> speed-rates: [0.5, 1, 1.25, 1.5, 1.75, 2, 4];
+    property <int> sub-base: 1 + root.subtitle-languages.length + root.subtitle-variants.length;
+    property <int> nav-count: root.menu == "speed" ? root.speed-rates.length
+        : root.menu == "audio" ? root.audio-tracks.length
+        : root.menu == "subtitles" ? root.sub-base + (root.subtitles-enabled ? 3 : 0)
+        : root.menu == "options" ? root.options.length
+        : root.menu == "enhance" ? (root.enhance-group == "movie" ? 7 : root.enhance-group == "anime" ? 6 : 3)
+        : 0;
     function sync-enhance-group() {
         root.enhance-group = (root.enhance-preset == "anime-fast" || root.enhance-preset == "anime-balanced" || root.enhance-preset == "anime-hq") ? "anime"
             : (root.enhance-preset == "off" || root.enhance-preset == "" ? "" : "movie");
     }
+    function step-focus(delta: int) {
+        if (root.nav-count <= 0) { return; }
+        root.focus-index = root.focus-index < 0
+            ? (delta > 0 ? 0 : root.nav-count - 1)
+            : Math.mod(root.focus-index + delta + root.nav-count, root.nav-count);
+    }
+    function activate-focused() {
+        if (root.focus-index < 0 || root.focus-index >= root.nav-count) { return; }
+        if (root.menu == "speed") { root.set-speed(root.speed-rates[root.focus-index]); }
+        else if (root.menu == "audio") { root.select-audio(root.audio-tracks[root.focus-index].id); }
+        else if (root.menu == "options") { root.choose-option(root.options[root.focus-index].action); }
+        else if (root.menu == "subtitles" || root.menu == "enhance") { root.activate-trigger += 1; }
+    }
+
     init => {
-        if (root.menu == "enhance") {
-            root.sync-enhance-group();
-        }
+        if (root.menu == "enhance") { root.sync-enhance-group(); }
+        if (root.menu != "skip") { menu-keys.focus(); }
     }
     changed menu => {
-        if (root.menu == "enhance") {
-            root.sync-enhance-group();
-        }
+        root.focus-index = -1;
+        if (root.menu == "enhance") { root.sync-enhance-group(); }
+        if (root.menu != "" && root.menu != "skip") { menu-keys.focus(); }
     }
 
     callback set-speed(float);
@@ -57,6 +85,7 @@ export component PlayerMenusPopup inherits Rectangle {
     callback submit-skip(string, string, string);
     callback vote-skip(string, bool);
     callback set-enhance-preset(string);
+    callback close();
 
     property <length> menu-padding: 1 * root.rem-size;
     property <length> menu-gap: 0.25 * root.rem-size;
@@ -91,6 +120,55 @@ export component PlayerMenusPopup inherits Rectangle {
         ? Math.min(root.menu-header + root.rows-height(root.audio-tracks.length), root.menu-max)
         : 2 * root.menu-padding + root.menu-list-height;
 
+    menu-keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close(); return accept; }
+            if (root.menu == "subtitles") {
+                if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                    root.sub-col-jump-dir = -1;
+                    root.sub-col-jump-trigger += 1;
+                    return accept;
+                }
+                if (event.text == Key.Tab && !event.modifiers.shift) {
+                    root.sub-col-jump-dir = 1;
+                    root.sub-col-jump-trigger += 1;
+                    return accept;
+                }
+                if (event.text == Key.RightArrow) {
+                    if (root.focus-index >= root.sub-base) { root.step-delta = 1; root.step-trigger += 1; }
+                    else if (root.focus-index <= root.subtitle-languages.length || root.subtitles-enabled) {
+                        root.sub-col-jump-dir = 1;
+                        root.sub-col-jump-trigger += 1;
+                    }
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow) {
+                    if (root.focus-index >= root.sub-base) { root.step-delta = -1; root.step-trigger += 1; }
+                    else if (root.focus-index > root.subtitle-languages.length) {
+                        root.sub-col-jump-dir = -1;
+                        root.sub-col-jump-trigger += 1;
+                    }
+                    return accept;
+                }
+            }
+            if (event.text == Key.UpArrow || event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift) || (root.menu == "speed" && event.text == Key.LeftArrow)) {
+                root.step-focus(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift) || (root.menu == "speed" && event.text == Key.RightArrow)) {
+                root.step-focus(1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " ") {
+                root.activate-focused();
+                return accept;
+            }
+            reject
+        }
+    }
+
     TouchArea {
         pointer-event(event) => { EventResult.accept }
     }
@@ -100,73 +178,19 @@ export component PlayerMenusPopup inherits Rectangle {
         height: parent.height;
         rem-size: root.rem-size;
 
-        if root.menu == "speed": VerticalLayout {
-            padding: 1 * root.rem-size;
-            spacing: 0.25 * root.rem-size;
-            alignment: start;
-
-            Text {
-                height: 3.4 * root.rem-size;
-                text: "Playback Speed";
-                font-size: 1 * root.rem-size;
-                font-weight: 700;
-                color: Theme.text;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            VerticalLayout {
-                padding-top: 0.5 * root.rem-size;
-                padding-bottom: 0.5 * root.rem-size;
-                spacing: 0.5 * root.rem-size;
-                alignment: start;
-                Text {
-                    height: 1.4 * root.rem-size;
-                    text: (Math.round(root.speed * 100) / 100) + "x";
-                    font-size: 1 * root.rem-size;
-                    font-weight: 700;
-                    color: Theme.text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                PlayerSlider {
-                    height: 2 * root.rem-size;
-                    rem-size: root.rem-size;
-                    value: root.speed;
-                    minimum: 0.1;
-                    maximum: 4;
-                    ring: true;
-                    track-size: 0.35 * root.rem-size;
-                    thumb-size: 1 * root.rem-size;
-                    slid(value) => { root.set-speed(Math.round(value * 20) / 20); }
-                }
-                HorizontalLayout {
-                    height: 1.8 * root.rem-size;
-                    spacing: 0.25 * root.rem-size;
-                    for rate in [0.5, 1, 1.25, 1.5, 1.75, 2, 4]: Rectangle {
-                        horizontal-stretch: 1;
-                        min-width: 3 * root.rem-size;
-                        height: 1.8 * root.rem-size;
-                        border-radius: 0.75 * root.rem-size;
-                        background: Math.abs(rate - root.speed) < 0.01 || rate-touch.has-hover ? Theme.overlay : transparent;
-                        Text {
-                            text: rate + "x";
-                            font-size: 0.9 * root.rem-size;
-                            color: Math.abs(rate - root.speed) < 0.01 ? Theme.accent-soft : Theme.text;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        rate-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.set-speed(rate); }
-                        }
-                    }
-                }
-            }
+        if root.menu == "speed": PlayerSpeedMenu {
+            rem-size: root.rem-size;
+            speed: root.speed;
+            rates: root.speed-rates;
+            focus-index <=> root.focus-index;
+            set-speed(v) => { root.set-speed(v); }
         }
 
         if root.menu == "enhance": PlayerEnhanceMenu {
             rem-size: root.rem-size;
             preset: root.enhance-preset;
+            focus-index <=> root.focus-index;
+            activate-trigger: root.activate-trigger;
             software-gl: root.enhance-software-gl;
             open-group <=> root.enhance-group;
             set-preset(id) => { root.set-enhance-preset(id); }
@@ -183,6 +207,7 @@ export component PlayerMenusPopup inherits Rectangle {
             pick-skip-kind(kind) => { root.pick-skip-kind(kind); }
             submit-skip(kind, start, end) => { root.submit-skip(kind, start, end); }
             vote-skip(id, up) => { root.vote-skip(id, up); }
+            close => { root.close(); }
         }
 
         if root.menu == "audio": VerticalLayout {
@@ -192,23 +217,13 @@ export component PlayerMenusPopup inherits Rectangle {
                 rem-size: root.rem-size;
                 title: "Audio Tracks";
             }
-            Flickable {
+            AudioTrackList {
                 width: parent.width;
                 height: root.menu-list-height;
-                VerticalLayout {
-                    spacing: 0.5 * root.rem-size;
-                    padding-left: 1 * root.rem-size;
-                    padding-right: 1 * root.rem-size;
-                    padding-bottom: 1 * root.rem-size;
-                    alignment: start;
-                    for track in root.audio-tracks: TrackRow {
-                        rem-size: root.rem-size;
-                        primary: track.language;
-                        secondary: track.title;
-                        selected: track.selected;
-                        clicked => { root.select-audio(track.id); }
-                    }
-                }
+                rem-size: root.rem-size;
+                audio-tracks: root.audio-tracks;
+                focus-index <=> root.focus-index;
+                select-audio(id) => { root.select-audio(id); }
             }
         }
 
@@ -222,6 +237,12 @@ export component PlayerMenusPopup inherits Rectangle {
             subtitles-offset: root.subtitles-offset;
             subtitles-size: root.subtitles-size;
             subtitles-position: root.subtitles-position;
+            focus-index <=> root.focus-index;
+            activate-trigger: root.activate-trigger;
+            step-trigger: root.step-trigger;
+            step-delta: root.step-delta;
+            col-jump-trigger: root.sub-col-jump-trigger;
+            col-jump-dir: root.sub-col-jump-dir;
             choose-language(language) => { root.choose-language(language); }
             choose-subtitles(id) => { root.choose-subtitles(id); }
             step-subtitles-offset(delta) => { root.step-subtitles-offset(delta); }
@@ -233,18 +254,13 @@ export component PlayerMenusPopup inherits Rectangle {
             spacing: 0.25 * root.rem-size;
             padding: 1 * root.rem-size;
             alignment: start;
-            Flickable {
+            PlayerOptionsList {
                 height: root.menu-list-height;
-                VerticalLayout {
-                    width: parent.width;
-                    spacing: root.menu-gap;
-                    alignment: start;
-                    for option in root.options: OptionRow {
-                        rem-size: root.rem-size;
-                        option: option;
-                        clicked => { root.choose-option(option.action); }
-                    }
-                }
+                rem-size: root.rem-size;
+                gap: root.menu-gap;
+                options: root.options;
+                focus-index <=> root.focus-index;
+                choose-option(a) => { root.choose-option(a); }
             }
         }
     }

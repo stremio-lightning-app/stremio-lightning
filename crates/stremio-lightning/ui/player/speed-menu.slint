@@ -1,0 +1,75 @@
+// Playback speed slider and preset rate pills for PlayerMenusPopup.
+import { Theme } from "../theme.slint";
+import { PlayerSlider } from "slider.slint";
+
+export component PlayerSpeedMenu inherits VerticalLayout {
+    in property <length> rem-size;
+    in property <float> speed;
+    in property <[float]> rates: [0.5, 1, 1.25, 1.5, 1.75, 2, 4];
+    in-out property <int> focus-index: -1;
+    callback set-speed(float);
+
+    padding: 1 * root.rem-size;
+    spacing: 0.25 * root.rem-size;
+    alignment: start;
+
+    Text {
+        height: 3.4 * root.rem-size;
+        text: "Playback Speed";
+        font-size: 1 * root.rem-size;
+        font-weight: 700;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        padding-top: 0.5 * root.rem-size;
+        padding-bottom: 0.5 * root.rem-size;
+        spacing: 0.5 * root.rem-size;
+        alignment: start;
+        Text {
+            height: 1.4 * root.rem-size;
+            text: (Math.round(root.speed * 100) / 100) + "x";
+            font-size: 1 * root.rem-size;
+            font-weight: 700;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        PlayerSlider {
+            height: 2 * root.rem-size;
+            rem-size: root.rem-size;
+            value: root.speed;
+            minimum: 0.1;
+            maximum: 4;
+            ring: true;
+            track-size: 0.35 * root.rem-size;
+            thumb-size: 1 * root.rem-size;
+            slid(value) => { root.set-speed(Math.round(value * 20) / 20); }
+        }
+        HorizontalLayout {
+            height: 1.8 * root.rem-size;
+            spacing: 0.25 * root.rem-size;
+            for rate[idx] in root.rates: Rectangle {
+                horizontal-stretch: 1;
+                min-width: 3 * root.rem-size;
+                height: 1.8 * root.rem-size;
+                border-radius: 0.75 * root.rem-size;
+                border-width: root.focus-index == idx ? 1.5px : 0px;
+                border-color: Theme.accent;
+                background: Math.abs(rate - root.speed) < 0.01 || rate-touch.has-hover || root.focus-index == idx ? Theme.overlay : transparent;
+                Text {
+                    text: rate + "x";
+                    font-size: 0.9 * root.rem-size;
+                    color: Math.abs(rate - root.speed) < 0.01 ? Theme.accent-soft : Theme.text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                rate-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.focus-index = idx; root.set-speed(rate); }
+                }
+            }
+        }
+    }
+}

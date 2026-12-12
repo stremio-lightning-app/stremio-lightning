@@ -1,0 +1,102 @@
+// Interactive controls (time fields, vote pills, category/action chips) for PlayerSkipPanel.
+import { Theme } from "../theme.slint";
+
+export component SkipField inherits Rectangle {
+    in property <length> rem-size;
+    in property <bool> focused: false;
+    in-out property <string> text <=> input.text;
+    out property <bool> input-focused: input.has-focus;
+    callback gained-focus();
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    height: 2.6 * root.rem-size;
+    border-radius: self.height / 2;
+    background: input.has-focus ? #ffffff1f : Theme.overlay-hover;
+    border-width: (input.has-focus || root.focused) ? 1.5px : 1px;
+    border-color: input.has-focus ? Theme.accent-green : root.focused ? Theme.accent : transparent;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    input := TextInput {
+        x: 0.9 * root.rem-size;
+        width: parent.width - 1.8 * root.rem-size;
+        height: parent.height;
+        vertical-alignment: center;
+        font-size: 0.95 * root.rem-size;
+        color: Theme.text;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        single-line: true;
+        changed has-focus => {
+            if (self.has-focus) { root.gained-focus(); }
+        }
+    }
+}
+
+export component VotePill inherits Rectangle {
+    in property <length> rem-size;
+    in property <bool> up: true;
+    in property <bool> focused: false;
+    callback clicked;
+
+    width: 2.6 * root.rem-size;
+    height: 2 * root.rem-size;
+    border-radius: self.height / 2;
+    background: vote-touch.has-hover || root.focused ? Theme.overlay : Theme.overlay-hover;
+    border-width: root.focused ? 1.5px : 1px;
+    border-color: root.focused ? Theme.accent : Theme.border-medium;
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 1.1 * root.rem-size;
+        height: 1.1 * root.rem-size;
+        source: @image-url("../icons/thumbs-up.svg");
+        colorize: Theme.text;
+        transform-rotation: root.up ? 0deg : 180deg;
+    }
+    vote-touch := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.up ? "Correct" : "Wrong";
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SkipPill inherits Rectangle {
+    in property <length> rem-size;
+    in property <string> label-text;
+    in property <bool> selected: false;
+    in property <bool> small: false;
+    in property <bool> primary: false;
+    in property <bool> focused: false;
+    callback clicked;
+
+    height: root.small ? 2 * root.rem-size : 2.2 * root.rem-size;
+    width: skip-pill-label.width + (root.small ? 1.6 : 2) * root.rem-size;
+    border-radius: self.height / 2;
+    border-width: root.focused ? (root.primary ? 2px : 1.5px) : 1px;
+    border-color: root.focused ? Theme.accent : (root.primary || root.selected) ? Theme.accent-green : Theme.border-medium;
+    background: root.primary ? Theme.accent-green
+        : (root.selected || skip-pill-touch.has-hover || root.focused) ? Theme.overlay : transparent;
+    animate background { duration: 150ms; }
+
+    skip-pill-label := Text {
+        width: self.preferred-width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.label-text;
+        font-size: (root.small ? 0.8 : 0.9) * root.rem-size;
+        font-weight: root.primary ? 700 : 600;
+        color: root.primary ? Theme.on-accent : root.selected ? Theme.accent-soft : Theme.text;
+    }
+    skip-pill-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

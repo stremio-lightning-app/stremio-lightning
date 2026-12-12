@@ -17,6 +17,7 @@ mod native_mods_logs;
 mod native_mods_shell;
 mod navigation_lifecycle_empirical_tests;
 mod pip_tests;
+mod player_popup_keyboard_tests;
 mod screen_data_tests;
 mod search_discover_tests;
 mod startup_pin_lock_tests;
