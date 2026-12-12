@@ -42,6 +42,7 @@ jobs:
           fetch-depth: 0
 
       - name: Pin Slint UI timestamps for cache reuse
+        shell: bash
         run: |
           OID=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD:crates/stremio-ui HEAD:crates/stremio-lightning/ui | git hash-object --stdin)
           STAMP=$(printf '%04d%02d%02d%02d%02d.%02d' \
@@ -99,6 +100,7 @@ jobs:
           fetch-depth: 0
 
       - name: Pin Slint UI timestamps for cache reuse
+        shell: bash
         run: |
           OID=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD:crates/stremio-ui HEAD:crates/stremio-lightning/ui | git hash-object --stdin)
           STAMP=$(printf '%04d%02d%02d%02d%02d.%02d' \
