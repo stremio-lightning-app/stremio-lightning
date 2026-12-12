@@ -8,7 +8,7 @@ use crate::plumbing::logs::Logs;
 use crate::plumbing::player::{
     is_software_gl_renderer, player_unavailable, DesiredSettings, MpvSession, PlayerConfig, Status,
 };
-use crate::{MainWindow, PlayerUi};
+use crate::{MainWindow, ModsUi, PlayerUi};
 
 const UNAVAILABLE: &str = "video playback is not available in this window";
 
@@ -43,6 +43,7 @@ impl HostState {
         };
         if let Some(w) = weak.upgrade() {
             w.global::<PlayerUi>().set_enhance_software_gl(is_software);
+            w.global::<ModsUi>().set_software_gl(is_software);
         }
     }
 
@@ -51,6 +52,7 @@ impl HostState {
         drop(self.session.take());
         if let Some(w) = weak.upgrade() {
             w.global::<PlayerUi>().set_enhance_software_gl(false);
+            w.global::<ModsUi>().set_software_gl(false);
         }
     }
 

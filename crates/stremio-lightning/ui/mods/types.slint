@@ -177,6 +177,7 @@ export component SettingsButton inherits Rectangle {
 export global ModsUi {
     in-out property <ModsViewData> data;
     in-out property <string> page: "plugins";
+    in-out property <bool> software-gl: false;
     in-out property <[ModsNavItem]> menu: [];
 
     callback select-page(string);
