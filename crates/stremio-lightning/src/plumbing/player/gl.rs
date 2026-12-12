@@ -1,17 +1,48 @@
 //! Minimal raw OpenGL loader used by `MpvSession` to clear letterbox bars and read the current
 //! framebuffer binding inside the host's OpenGL context.
 
-use std::ffi::{c_void, CStr, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 
+const GL_RENDERER: u32 = 0x1F01;
 const GL_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
 const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
 const GL_SCISSOR_TEST: u32 = 0x0C11;
 
 pub(crate) type GlLookup<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 type GlGetIntegerv = unsafe extern "system" fn(u32, *mut i32);
+type GlGetString = unsafe extern "system" fn(u32) -> *const c_char;
 type GlClear = unsafe extern "system" fn(u32);
 type GlClearColor = unsafe extern "system" fn(f32, f32, f32, f32);
 type GlDisable = unsafe extern "system" fn(u32);
+
+pub(crate) fn is_software_renderer_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "llvmpipe",
+        "softpipe",
+        "swiftshader",
+        "gdi generic",
+        "microsoft basic render",
+        "software rasterizer",
+        "warp",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+pub(crate) fn is_software_gl_renderer(lookup: GlLookup<'_>) -> bool {
+    let Some(get_string) = loaded::<GlGetString>(gl_proc(&lookup, "glGetString")) else {
+        return false;
+    };
+    // SAFETY: called during RenderingSetup while the host OpenGL context is current.
+    let ptr = unsafe { get_string(GL_RENDERER) };
+    if ptr.is_null() {
+        return false;
+    }
+    // SAFETY: glGetString returns a static NUL-terminated ASCII/UTF-8 string.
+    let name = unsafe { CStr::from_ptr(ptr) }.to_string_lossy();
+    is_software_renderer_name(&name)
+}
 
 pub(super) struct Gl {
     clear: Option<GlClear>,
@@ -69,5 +100,32 @@ impl Gl {
             unsafe { get_integerv(GL_FRAMEBUFFER_BINDING, &mut framebuffer) };
         }
         framebuffer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_software_renderer_name;
+
+    #[test]
+    fn software_renderer_names_are_detected() {
+        for name in [
+            "llvmpipe (LLVM 19.1.7, 256 bits)",
+            "softpipe",
+            "Google SwiftShader",
+            "GDI Generic",
+            "Microsoft Basic Render Driver",
+            "D3D11 WARP",
+        ] {
+            assert!(is_software_renderer_name(name), "{name}");
+        }
+        for name in [
+            "NVIDIA GeForce RTX 4070/PCIe/SSE2",
+            "Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2)",
+            "AMD Radeon RX 7800 XT",
+            "Apple M2 Pro",
+        ] {
+            assert!(!is_software_renderer_name(name), "{name}");
+        }
     }
 }

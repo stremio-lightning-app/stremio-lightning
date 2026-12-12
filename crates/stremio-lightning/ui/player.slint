@@ -243,7 +243,7 @@ export component PlayerScreen inherits Rectangle {
         subtitles-size: root.subtitles-size-state; subtitles-position: PlayerUi.subtitles-position;
         options: PlayerUi.options; skip-kind: PlayerUi.skip-kind; skip-rows: PlayerUi.skip-rows;
         skip-start <=> PlayerUi.skip-start; skip-end <=> PlayerUi.skip-end; skip-notice: PlayerUi.skip-notice;
-        enhance-preset: PlayerUi.enhance-preset;
+        enhance-preset: PlayerUi.enhance-preset; enhance-software-gl: PlayerUi.enhance-software-gl;
         set-speed(v) => { PlayerUi.set-speed(v); } set-enhance-preset(id) => { PlayerUi.set-enhance-preset(id); }
         select-audio(id) => { PlayerUi.select-audio(id); }
         choose-language(l) => { PlayerUi.choose-language(l); }

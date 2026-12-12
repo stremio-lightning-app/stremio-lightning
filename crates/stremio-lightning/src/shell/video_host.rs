@@ -1,19 +1,16 @@
 //! Slint OpenGL video adapter: lazily initializes `MpvSession` inside `BeforeRendering`, tears it
 //! down on `stop()` / `RenderingTeardown`, and forwards `Status` changes to the shell listener.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 
 use slint::{ComponentHandle, GraphicsAPI, RenderingState, Timer, TimerMode, Weak};
 use stremio_core::types::player::VideoScale;
 
 use crate::plumbing::logs::Logs;
 use crate::plumbing::player::{
-    player_unavailable, DesiredSettings, MpvSession, PlayerConfig, Status,
+    is_software_gl_renderer, player_unavailable, DesiredSettings, MpvSession, PlayerConfig, Status,
 };
-use crate::MainWindow;
+use crate::{MainWindow, PlayerUi};
 
 const TICK: Duration = Duration::from_millis(200);
 const UNAVAILABLE: &str = "video playback is not available in this window";
@@ -35,6 +32,16 @@ struct HostState {
 }
 
 impl HostState {
+    fn on_setup(&mut self, api: &GraphicsAPI<'_>, weak: &Weak<MainWindow>) {
+        if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+            self.gl_available = true;
+            if let Some(w) = weak.upgrade() {
+                let sw = is_software_gl_renderer(get_proc_address);
+                w.global::<PlayerUi>().set_enhance_software_gl(sw);
+            }
+        }
+    }
+
     fn on_before_rendering(&mut self, api: &GraphicsAPI<'_>, weak: &Weak<MainWindow>, logs: &Logs) {
         if self.teardown_requested && self.pending_play.is_none() && !self.showing {
             self.teardown_requested = false;
@@ -118,9 +125,7 @@ impl VideoPlayer {
             move |rendering, api| {
                 let mut host = state.borrow_mut();
                 match rendering {
-                    RenderingState::RenderingSetup => {
-                        host.gl_available = matches!(api, GraphicsAPI::NativeOpenGL { .. });
-                    }
+                    RenderingState::RenderingSetup => host.on_setup(api, &weak),
                     RenderingState::BeforeRendering => host.on_before_rendering(api, &weak, &logs),
                     RenderingState::RenderingTeardown => {
                         host.gl_available = false;
@@ -133,7 +138,6 @@ impl VideoPlayer {
         if let Err(error) = installed {
             player_unavailable(&logs, &error.to_string());
         }
-
         let events = Timer::default();
         events.start(TimerMode::Repeated, TICK, {
             let (state, logs, weak) = (state.clone(), logs.clone(), window.as_weak());
@@ -281,13 +285,10 @@ impl VideoPlayer {
     pub(crate) fn set_video_enhance(&self, shaders: String) {
         let pre = shaders.clone();
         let _ = self.set_preinit(
-            move |d| {
-                d.glsl_shaders = Some(pre);
-            },
+            move |d| d.glsl_shaders = Some(pre),
             move |s| s.apply_video_enhance(&shaders),
         );
     }
-
     pub(crate) fn apply_settings(&self, settings: &PlayerConfig) {
         let mut host = self.state.borrow_mut();
         host.config = Some(settings.clone());
