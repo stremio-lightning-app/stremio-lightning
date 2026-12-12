@@ -19,7 +19,7 @@ STREAM_SERVER_URL="https://github.com/stremio-lightning-app/stream-server/releas
 # a mismatch fails the download rather than shipping a different binary.
 FFMPEG_RELEASE="latest"
 FFMPEG_ASSET="ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz"
-FFMPEG_SHA256="a9e47f20f36c57363fda74a1a4bb5d36d4dab671448fb92000251bef10dadb69"
+FFMPEG_SHA256="ba7d0615d7f77efe11d04fe648dfd1262874a204f028682dcb294d95bea549a4"
 FFMPEG_LINUX_URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_RELEASE/$FFMPEG_ASSET"
 
 LINUX_DIR="crates/stremio-lightning"

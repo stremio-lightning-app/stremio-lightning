@@ -42,7 +42,13 @@
   ```bash
   curl -fsSL https://raw.githubusercontent.com/stremio-lightning-app/stremio-lightning/master/scripts/install-linux-flatpak.sh | bash
   ```
-  *(Debian `.deb` and AppImage packages are also available in the [latest release](https://github.com/stremio-lightning-app/stremio-lightning/releases/latest).)*
+  Debian `.deb` and AppImage packages are also available in the [latest release](https://github.com/stremio-lightning-app/stremio-lightning/releases/latest).
+
+- **macOS (Apple Silicon)**
+  Download the `.dmg` disk image from the [latest release](https://github.com/stremio-lightning-app/stremio-lightning/releases/latest) and drag `Stremio Lightning.app` into `/Applications`. Because the bundle is ad-hoc signed without Apple notarization, clear the quarantine attribute before opening it for the first time:
+  ```bash
+  xattr -cr "/Applications/Stremio Lightning.app"
+  ```
 
 
 ## Development
@@ -60,11 +66,11 @@ cargo run -p stremio-lightning
 For build workflows, validation, and packaging, see the [developer guide](docs/developer-guide.md). Detailed documentation is also available for [packaging](docs/packaging.md), [mods and plugins](docs/plugin-api.md), and [runtime architecture](docs/runtime-architecture.md).
 
 
-## Platform Support
+## Platform support
 
-- **Windows:** Supported (Installer & Portable `.zip`)
-- **Linux:** Supported (Flatpak, AppImage, & Debian `.deb`)
-- **macOS:** *In Development* (No release available yet)
+- **Windows:** Installer and portable `.zip`
+- **Linux:** Flatpak, AppImage, and Debian `.deb`
+- **macOS:** Apple Silicon `.dmg`
 
 
 ## License
