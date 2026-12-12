@@ -46,14 +46,15 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.2.0" date="2026-11-30">
+    <release version="0.2.0" date="2026-12-12">
       <url>https://github.com/stremio-lightning-app/stremio-lightning/releases/tag/v0.2.0</url>
       <description>
         <p>First full native Rust and Slint release of Stremio Lightning:</p>
         <ul>
           <li>Replaced the webview shell with a native Slint UI and lazy-loaded libmpv player</li>
           <li>Added Board Spotlight, redesigned Details, full Search, and Manage Profiles with PIN lock</li>
-          <li>Added built-in AniSkip, Discord Rich Presence, system tray, gamepad navigation, and external players</li>
+          <li>Added Picture-in-Picture, Video Enhancer upscaling shaders, built-in AniSkip, and verified in-app updates</li>
+          <li>Added Discord Rich Presence, system tray, single-instance deep links, gamepad navigation, and external players</li>
         </ul>
       </description>
     </release>

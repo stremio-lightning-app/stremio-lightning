@@ -31,7 +31,7 @@ env:
 jobs:
   linux-appimage-deb:
     if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'linux' || inputs.platforms == 'linux-appimage-deb'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     container:
       # The AppImage bundles its libraries but not libc, so the build image sets
       # the oldest host it runs on. noble (glibc 2.39) covers Ubuntu 24.04 and
@@ -65,7 +65,7 @@ jobs:
             patchelf \
             pkg-config
 
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -78,6 +78,12 @@ jobs:
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
+        with:
+          cache-workspace-crates: false
+
+      - name: Clear cached Stremio UI artifacts
+        shell: bash
+        run: rm -rf target/*/build/stremio-ui target/*/build/stremio-ui-* target/*/.fingerprint/stremio-ui* target/*/deps/libstremio_ui* target/*/deps/stremio_ui* target/*/incremental/stremio_ui*
 
       - name: Set dynamic release version in files
         if: startsWith(github.ref, 'refs/tags/v')
@@ -150,7 +156,7 @@ jobs:
 
   linux-flatpak:
     if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'linux' || inputs.platforms == 'linux-flatpak'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     container:
       # The Flatpak payload must stay below the GNOME 50 GLIBC ceiling;
       # xtask rejects newer symbols.
@@ -177,7 +183,7 @@ jobs:
             ostree \
             pkg-config
 
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -257,7 +263,7 @@ jobs:
 
   windows:
     if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'windows'
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -281,6 +287,15 @@ jobs:
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
+        with:
+          cache-workspace-crates: false
+
+      - name: Clear cached Stremio UI artifacts
+        shell: pwsh
+        run: |
+          foreach ($p in "target/*/build/stremio-ui", "target/*/build/stremio-ui-*", "target/*/.fingerprint/stremio-ui*", "target/*/deps/libstremio_ui*", "target/*/deps/stremio_ui*", "target/*/incremental/stremio_ui*", "target/*/*/build/stremio-ui", "target/*/*/build/stremio-ui-*", "target/*/*/.fingerprint/stremio-ui*", "target/*/*/deps/libstremio_ui*", "target/*/*/deps/stremio_ui*", "target/*/*/incremental/stremio_ui*") {
+            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+          }
 
       - name: Set dynamic release version in files
         if: startsWith(github.ref, 'refs/tags/v')
@@ -294,7 +309,17 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
+      - name: Cache Windows shell dependencies
+        id: windows-shell-deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            crates/stremio-lightning/resources
+            crates/stremio-lightning/mpv-dev
+          key: windows-shell-deps-${{ hashFiles('scripts/download-windows-shell-deps.sh') }}
+
       - name: Download Windows shell dependencies
+        if: steps.windows-shell-deps-cache.outputs.cache-hit != 'true'
         run: cargo xtask setup-windows
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -367,7 +392,7 @@ jobs:
 
   macos:
     if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'macos'
-    runs-on: blacksmith-6vcpu-macos-15
+    runs-on: macos-latest
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -387,6 +412,12 @@ jobs:
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
+        with:
+          cache-workspace-crates: false
+
+      - name: Clear cached Stremio UI artifacts
+        shell: bash
+        run: rm -rf target/*/build/stremio-ui target/*/build/stremio-ui-* target/*/.fingerprint/stremio-ui* target/*/deps/libstremio_ui* target/*/deps/stremio_ui* target/*/incremental/stremio_ui*
 
       - name: Cache Homebrew downloads
         uses: actions/cache@v4
@@ -458,7 +489,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux-appimage-deb, linux-flatpak, windows, macos]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     permissions:
       contents: write
 
