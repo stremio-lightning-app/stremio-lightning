@@ -12,26 +12,23 @@ impl Wiring {
             let extras = self.app.local_extras();
             (extras.video_enhancer, extras.video_enhancer_settings)
         };
-        if enabled || force_mpv {
-            let active_preset = if enabled {
-                settings.preset
-            } else {
-                video_enhancer::EnhancePreset::Off
-            };
-            let shaders = match video_enhancer::mpv_glsl_shaders(self.app.data_dir(), active_preset)
-            {
-                Ok(list) => list,
-                Err(error) => {
-                    self.app.logs().record(
-                        logs::Source::App,
-                        "VideoEnhancer",
-                        logs::Level::Warn,
-                        &error,
-                    );
-                    String::new()
-                }
-            };
-            self.video.set_video_enhance(shaders);
+        match video_enhancer::resolve_mpv_shaders(
+            self.app.data_dir(),
+            enabled,
+            settings.preset,
+            force_mpv,
+        ) {
+            Ok(Some(shaders)) => self.video.set_video_enhance(shaders),
+            Ok(None) => {}
+            Err(error) => {
+                self.app.logs().record(
+                    logs::Source::App,
+                    "VideoEnhancer",
+                    logs::Level::Warn,
+                    &error,
+                );
+                self.video.set_video_enhance(String::new());
+            }
         }
 
         let preset_id = settings.preset.as_id().to_owned();

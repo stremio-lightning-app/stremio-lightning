@@ -150,6 +150,21 @@ pub struct VideoEnhancerSettings {
     pub preset: EnhancePreset,
 }
 
+/// Resolves the `glsl-shaders` list to apply for the current mod state, returning `Ok(None)`
+/// on startup when inactive (`!enabled` or `Off`) so custom user `mpv.conf` shaders stay intact.
+pub(crate) fn resolve_mpv_shaders(
+    data_dir: &Path,
+    enabled: bool,
+    preset: EnhancePreset,
+    force_mpv: bool,
+) -> Result<Option<String>, String> {
+    let active = if enabled { preset } else { EnhancePreset::Off };
+    if !force_mpv && active == EnhancePreset::Off {
+        return Ok(None);
+    }
+    mpv_glsl_shaders(data_dir, active).map(Some)
+}
+
 /// Materializes embedded GLSL shaders for `preset` into `data_dir/shaders` and returns
 /// the OS-delimited list string expected by libmpv's `glsl-shaders` property.
 pub(crate) fn mpv_glsl_shaders(data_dir: &Path, preset: EnhancePreset) -> Result<String, String> {
@@ -182,97 +197,5 @@ fn join_shader_paths(paths: &[PathBuf]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_preset_ids_and_defaults_unknown_to_off() {
-        assert_eq!(
-            EnhancePreset::from_id("movie-light"),
-            EnhancePreset::MovieLight
-        );
-        assert_eq!(
-            EnhancePreset::from_id("movie-film"),
-            EnhancePreset::MovieFilm
-        );
-        assert_eq!(
-            EnhancePreset::from_id("movie-fast"),
-            EnhancePreset::MovieFast
-        );
-        assert_eq!(EnhancePreset::from_id("movie"), EnhancePreset::MovieFast);
-        assert_eq!(EnhancePreset::from_id("movie-hq"), EnhancePreset::MovieHq);
-        assert_eq!(
-            EnhancePreset::from_id("anime-fast"),
-            EnhancePreset::AnimeFast
-        );
-        assert_eq!(
-            EnhancePreset::from_id("anime-balanced"),
-            EnhancePreset::AnimeBalanced
-        );
-        assert_eq!(EnhancePreset::from_id("anime-hq"), EnhancePreset::AnimeHq);
-        assert_eq!(EnhancePreset::from_id("off"), EnhancePreset::Off);
-        assert_eq!(EnhancePreset::from_id("unknown"), EnhancePreset::Off);
-    }
-
-    #[test]
-    fn materializes_shaders_and_formats_mpv_list() {
-        let dir = std::env::temp_dir().join(format!("sl-shaders-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let sep = if cfg!(windows) { ';' } else { ':' };
-
-        assert_eq!(mpv_glsl_shaders(&dir, EnhancePreset::Off).unwrap(), "");
-        for (preset, expected_files) in [
-            (
-                EnhancePreset::MovieLight,
-                vec!["KrigBilateral.glsl", "SSimSuperRes.glsl"],
-            ),
-            (
-                EnhancePreset::MovieFilm,
-                vec![
-                    "KrigBilateral.glsl",
-                    "ravu-lite-ar-r3.glsl",
-                    "SSimSuperRes.glsl",
-                ],
-            ),
-            (
-                EnhancePreset::MovieFast,
-                vec![
-                    "KrigBilateral.glsl",
-                    "FSRCNNX_x2_8-0-4-1.glsl",
-                    "adaptive-sharpen.glsl",
-                ],
-            ),
-            (
-                EnhancePreset::MovieHq,
-                vec![
-                    "KrigBilateral.glsl",
-                    "FSRCNNX_x2_16-0-4-1.glsl",
-                    "adaptive-sharpen.glsl",
-                ],
-            ),
-        ] {
-            let list = mpv_glsl_shaders(&dir, preset).unwrap();
-            let parts: Vec<&str> = list.split(sep).collect();
-            assert_eq!(parts.len(), expected_files.len());
-            for (part, expected) in parts.iter().zip(expected_files.iter()) {
-                assert!(part.ends_with(expected));
-                assert!(Path::new(part).is_file());
-            }
-        }
-
-        for preset in [
-            EnhancePreset::AnimeFast,
-            EnhancePreset::AnimeBalanced,
-            EnhancePreset::AnimeHq,
-        ] {
-            let chain = mpv_glsl_shaders(&dir, preset).unwrap();
-            let parts: Vec<&str> = chain.split(sep).collect();
-            assert_eq!(parts.len(), 6);
-            for part in parts {
-                assert!(Path::new(part).is_file());
-            }
-        }
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "video_enhancer_tests.rs"]
+mod tests;

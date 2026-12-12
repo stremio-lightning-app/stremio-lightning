@@ -9,7 +9,7 @@ component EnhanceChoiceRow inherits Rectangle {
     in property <bool> selected;
     callback clicked;
 
-    height: 2.95 * root.rem-size;
+    height: 2.4 * root.rem-size;
     border-radius: 0.55 * root.rem-size;
     background: root.selected ? #7b5bf52e : (touch.has-hover ? Theme.overlay-hover : transparent);
 
@@ -51,7 +51,7 @@ component EnhanceGroupHeader inherits Rectangle {
     in property <bool> open;
     callback toggle;
 
-    height: 3.5 * root.rem-size;
+    height: 3.0 * root.rem-size;
     border-radius: 0.7 * root.rem-size;
     background: touch.has-hover ? Theme.overlay : transparent;
 
@@ -113,12 +113,12 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         : root.preset == "anime-balanced" ? "Balanced"
         : root.preset == "anime-hq" ? "HQ" : "Select";
 
-    padding: 1 * root.rem-size;
-    spacing: 0.4 * root.rem-size;
+    padding: 0.8 * root.rem-size;
+    spacing: 0.35 * root.rem-size;
     alignment: start;
 
     Text {
-        height: 2.2 * root.rem-size;
+        height: 2.0 * root.rem-size;
         text: "Video Enhancer";
         font-size: 1 * root.rem-size;
         font-weight: 700;
@@ -154,9 +154,9 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
             if root.open-group == "movie": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;
                 padding-right: 0.45 * root.rem-size;
-                padding-top: 0.25 * root.rem-size;
-                padding-bottom: 0.35 * root.rem-size;
-                spacing: 0.15 * root.rem-size;
+                padding-top: 0.2 * root.rem-size;
+                padding-bottom: 0.25 * root.rem-size;
+                spacing: 0.12 * root.rem-size;
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
                     label: "Light";
@@ -174,14 +174,14 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
                     label: "Fast";
-                    hint: "Crisp 8x";
+                    hint: "FSRCNNX 8";
                     selected: root.preset == "movie-fast";
                     clicked => { root.set-preset("movie-fast"); }
                 }
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
                     label: "HQ";
-                    hint: "Max 16x";
+                    hint: "FSRCNNX 16";
                     selected: root.preset == "movie-hq";
                     clicked => { root.set-preset("movie-hq"); }
                 }
@@ -210,9 +210,9 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
             if root.open-group == "anime": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;
                 padding-right: 0.45 * root.rem-size;
-                padding-top: 0.25 * root.rem-size;
-                padding-bottom: 0.35 * root.rem-size;
-                spacing: 0.15 * root.rem-size;
+                padding-top: 0.2 * root.rem-size;
+                padding-bottom: 0.25 * root.rem-size;
+                spacing: 0.12 * root.rem-size;
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
                     label: "Fast";

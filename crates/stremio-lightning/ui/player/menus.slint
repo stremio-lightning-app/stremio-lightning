@@ -29,10 +29,18 @@ export component PlayerMenusPopup inherits Rectangle {
     in property <string> enhance-preset;
 
     property <string> enhance-group: "";
+    function sync-enhance-group() {
+        root.enhance-group = (root.enhance-preset == "anime-fast" || root.enhance-preset == "anime-balanced" || root.enhance-preset == "anime-hq") ? "anime"
+            : (root.enhance-preset == "off" || root.enhance-preset == "" ? "" : "movie");
+    }
+    init => {
+        if (root.menu == "enhance") {
+            root.sync-enhance-group();
+        }
+    }
     changed menu => {
         if (root.menu == "enhance") {
-            root.enhance-group = (root.enhance-preset == "anime-fast" || root.enhance-preset == "anime-balanced" || root.enhance-preset == "anime-hq") ? "anime"
-                : (root.enhance-preset == "off" || root.enhance-preset == "" ? "" : "movie");
+            root.sync-enhance-group();
         }
     }
 
@@ -76,7 +84,7 @@ export component PlayerMenusPopup inherits Rectangle {
         : 22 * root.rem-size;
     height: root.menu == "speed" ? root.rem-size * 12.6
         : root.menu == "skip" ? root.rem-size * 15.4 + root.skip-rows-height
-        : root.menu == "enhance" ? root.rem-size * (root.enhance-group == "movie" ? 28.75 : root.enhance-group == "anime" ? 25.65 : 15.9)
+        : root.menu == "enhance" ? root.rem-size * (root.enhance-group == "movie" ? 24.9 : root.enhance-group == "anime" ? 22.4 : 14.5)
         : root.menu == "subtitles" ? root.menu-max
         : root.menu == "audio"
         ? Math.min(root.menu-header + root.rows-height(root.audio-tracks.length), root.menu-max)
