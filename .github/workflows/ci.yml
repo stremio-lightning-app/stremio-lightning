@@ -64,20 +64,21 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: true
 
+      - name: Clear cached Stremio UI artifacts
+        shell: bash
+        run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
+
       - name: Stremio UI cache
         id: ui-cache
         uses: actions/cache@v4
         with:
           path: |
-            target/debug/.fingerprint/stremio-ui-*
+            target/debug/build/stremio-ui
             target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
           key: ui-${{ runner.os }}-${{ runner.arch }}-check-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
-      - name: Clear stale Stremio UI artifacts on cache miss
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        run: rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-*
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -122,27 +123,21 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: true
 
+      - name: Clear cached Stremio UI artifacts
+        shell: bash
+        run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
+
       - name: Stremio UI cache
         id: ui-cache
         uses: actions/cache@v4
         with:
           path: |
-            target/debug/.fingerprint/stremio-ui-*
+            target/debug/build/stremio-ui
             target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
           key: ui-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
-      - name: Clear stale Stremio UI artifacts on cache miss
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          echo "=== Before clear ==="
-          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
-          cargo clean -p stremio-ui --offline || true
-          rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-* target/debug/incremental/stremio_ui-*
-          echo "=== After clear ==="
-          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
 
       - name: Test
         run: cargo nextest run --workspace --profile ci
@@ -198,24 +193,24 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: true
 
+      - name: Clear cached Stremio UI artifacts
+        shell: pwsh
+        run: |
+          foreach ($p in "target/debug/build/stremio-ui", "target/debug/build/stremio-ui-*", "target/debug/.fingerprint/stremio-ui*", "target/debug/deps/libstremio_ui*", "target/debug/deps/stremio_ui*", "target/debug/incremental/stremio_ui*") {
+            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+          }
+
       - name: Stremio UI cache
         id: ui-cache
         uses: actions/cache@v4
         with:
           path: |
-            target/debug/.fingerprint/stremio-ui-*
+            target/debug/build/stremio-ui
             target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
           key: ui-${{ runner.os }}-${{ runner.arch }}-check-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
-      - name: Clear stale Stremio UI artifacts on cache miss
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          foreach ($p in "target/debug/.fingerprint/stremio-ui-*", "target/debug/build/stremio-ui-*", "target/debug/deps/libstremio_ui-*", "target/debug/deps/stremio_ui-*") {
-            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
-          }
 
       - name: Cache Windows shell dependencies
         id: windows-shell-deps-cache
@@ -288,33 +283,24 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: true
 
+      - name: Clear cached Stremio UI artifacts
+        shell: pwsh
+        run: |
+          foreach ($p in "target/debug/build/stremio-ui", "target/debug/build/stremio-ui-*", "target/debug/.fingerprint/stremio-ui*", "target/debug/deps/libstremio_ui*", "target/debug/deps/stremio_ui*", "target/debug/incremental/stremio_ui*") {
+            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+          }
+
       - name: Stremio UI cache
         id: ui-cache
         uses: actions/cache@v4
         with:
           path: |
-            target/debug/.fingerprint/stremio-ui-*
+            target/debug/build/stremio-ui
             target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
           key: ui-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
-      - name: Clear stale Stremio UI artifacts on cache miss
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          Write-Host "=== Before clear ==="
-          if (Test-Path target) {
-            Get-ChildItem -Force -Path target -Recurse -Depth 3 -Filter "*stremio*" | Select-Object -ExpandProperty FullName
-          }
-          cargo clean -p stremio-ui --offline
-          foreach ($p in "target/debug/.fingerprint/stremio-ui-*", "target/debug/build/stremio-ui-*", "target/debug/deps/libstremio_ui-*", "target/debug/deps/stremio_ui-*", "target/debug/incremental/stremio_ui-*") {
-            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
-          }
-          Write-Host "=== After clear ==="
-          if (Test-Path target) {
-            Get-ChildItem -Force -Path target -Recurse -Depth 3 -Filter "*stremio*" | Select-Object -ExpandProperty FullName
-          }
 
       - name: Cache Windows shell dependencies
         id: windows-shell-deps-cache
@@ -371,23 +357,25 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
+          shared-key: macos-check-v2
           cache-workspace-crates: false
-          cache-on-failure: true
+          cache-on-failure: false
+
+      - name: Clear cached Stremio UI artifacts
+        shell: bash
+        run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
 
       - name: Stremio UI cache
         id: ui-cache
         uses: actions/cache@v4
         with:
           path: |
-            target/debug/.fingerprint/stremio-ui-*
+            target/debug/build/stremio-ui
             target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
           key: ui-${{ runner.os }}-${{ runner.arch }}-check-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
-      - name: Clear stale Stremio UI artifacts on cache miss
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        run: rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-*
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets
@@ -435,27 +423,21 @@ jobs:
           cache-workspace-crates: false
           cache-on-failure: true
 
+      - name: Clear cached Stremio UI artifacts
+        shell: bash
+        run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
+
       - name: Stremio UI cache
         id: ui-cache
         uses: actions/cache@v4
         with:
           path: |
-            target/debug/.fingerprint/stremio-ui-*
+            target/debug/build/stremio-ui
             target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
           key: ui-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
-      - name: Clear stale Stremio UI artifacts on cache miss
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          echo "=== Before clear ==="
-          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
-          cargo clean -p stremio-ui --offline || true
-          rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-* target/debug/incremental/stremio_ui-*
-          echo "=== After clear ==="
-          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
 
       - name: Cache Homebrew downloads
         uses: actions/cache@v4
