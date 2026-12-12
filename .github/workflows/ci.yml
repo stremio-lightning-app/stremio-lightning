@@ -135,7 +135,14 @@ jobs:
 
       - name: Clear stale Stremio UI artifacts on cache miss
         if: steps.ui-cache.outputs.cache-hit != 'true'
-        run: rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-*
+        shell: bash
+        run: |
+          echo "=== Before clear ==="
+          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
+          cargo clean -p stremio-ui --offline || true
+          rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-* target/debug/incremental/stremio_ui-*
+          echo "=== After clear ==="
+          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
 
       - name: Test
         run: cargo nextest run --workspace --profile ci
@@ -296,8 +303,17 @@ jobs:
         if: steps.ui-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          foreach ($p in "target/debug/.fingerprint/stremio-ui-*", "target/debug/build/stremio-ui-*", "target/debug/deps/libstremio_ui-*", "target/debug/deps/stremio_ui-*") {
+          Write-Host "=== Before clear ==="
+          if (Test-Path target) {
+            Get-ChildItem -Force -Path target -Recurse -Depth 3 -Filter "*stremio*" | Select-Object -ExpandProperty FullName
+          }
+          cargo clean -p stremio-ui --offline
+          foreach ($p in "target/debug/.fingerprint/stremio-ui-*", "target/debug/build/stremio-ui-*", "target/debug/deps/libstremio_ui-*", "target/debug/deps/stremio_ui-*", "target/debug/incremental/stremio_ui-*") {
             if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+          }
+          Write-Host "=== After clear ==="
+          if (Test-Path target) {
+            Get-ChildItem -Force -Path target -Recurse -Depth 3 -Filter "*stremio*" | Select-Object -ExpandProperty FullName
           }
 
       - name: Cache Windows shell dependencies
@@ -432,7 +448,14 @@ jobs:
 
       - name: Clear stale Stremio UI artifacts on cache miss
         if: steps.ui-cache.outputs.cache-hit != 'true'
-        run: rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-*
+        shell: bash
+        run: |
+          echo "=== Before clear ==="
+          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
+          cargo clean -p stremio-ui --offline || true
+          rm -rf target/debug/.fingerprint/stremio-ui-* target/debug/build/stremio-ui-* target/debug/deps/libstremio_ui-* target/debug/deps/stremio_ui-* target/debug/incremental/stremio_ui-*
+          echo "=== After clear ==="
+          [ -d target ] && find target -maxdepth 4 -iname '*stremio*' || true
 
       - name: Cache Homebrew downloads
         uses: actions/cache@v4
