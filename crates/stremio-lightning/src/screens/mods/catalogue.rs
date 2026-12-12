@@ -25,6 +25,7 @@ pub struct ModCard {
     pub warnings: Vec<String>,
     pub removable: bool,
     pub builtin: bool,
+    pub needs_gpu: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -85,6 +86,7 @@ pub fn theme_cards(installed: &[InstalledTheme], extras: &LocalExtras) -> Vec<Mo
             warnings,
             removable: true,
             builtin: false,
+            needs_gpu: false,
         }
     }));
     list

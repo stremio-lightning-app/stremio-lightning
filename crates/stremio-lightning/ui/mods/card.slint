@@ -1,5 +1,6 @@
 // Plugin and theme catalogue card view for the Mods section.
 import { ClassStyles } from "../class-styles.slint";
+import { SoftwareGlBanner } from "../primitives/software-gl-banner.slint";
 import { Theme } from "../theme.slint";
 import { ModCardData } from "types.slint";
 
@@ -105,6 +106,7 @@ component ModSettingsButton inherits Rectangle {
 export component ModCardView inherits Rectangle {
     in property <ModCardData> data;
     in property <length> rem-size;
+    in property <bool> software-gl: false;
     callback toggle();
     callback remove();
     callback settings();
@@ -115,7 +117,8 @@ export component ModCardView inherits Rectangle {
     property <length> text-width: root.width - 2 * root.pad - root.buttons-width - root.rem-size;
     property <length> body-height: (root.data.description == "" ? 0px : 2 * root.rem-size)
         + (root.data.unreadable == "" ? 0px : 2 * root.rem-size)
-        + root.data.warnings.length * 1.2 * root.rem-size;
+        + root.data.warnings.length * 1.2 * root.rem-size
+        + (root.software-gl ? sw-gl-banner.height + 0.3 * root.rem-size : 0px);
     property <length> body-end: root.pad + 4.4 * root.rem-size + root.body-height;
     height: Math.max(
         10 * root.rem-size,
@@ -203,6 +206,14 @@ export component ModCardView inherits Rectangle {
             color: ClassStyles.color-or(ClassStyles.mod-warning, Theme.accent-yellow);
             opacity: ClassStyles.opacity-or(ClassStyles.mod-warning, 1.0);
             visible: !ClassStyles.mod-warning.hidden;
+        }
+        sw-gl-banner := SoftwareGlBanner {
+            x: root.pad;
+            y: mod-unreadable.y + (root.data.unreadable == "" ? 0px : 2 * root.rem-size)
+                + root.data.warnings.length * 1.2 * root.rem-size + 0.15 * root.rem-size;
+            width: root.text-width;
+            rem-size: root.rem-size;
+            active: root.software-gl && !ClassStyles.mod-warning.hidden;
         }
 
         mod-toggle-container := Rectangle {

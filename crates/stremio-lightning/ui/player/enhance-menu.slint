@@ -1,4 +1,5 @@
 // Video Enhancer popover content for PlayerMenusPopup (Off + Movie/Anime dropdowns).
+import { SoftwareGlBanner } from "../primitives/software-gl-banner.slint";
 import { Theme } from "../theme.slint";
 import { LanguageRow } from "menu-rows.slint";
 
@@ -98,6 +99,7 @@ component EnhanceGroupHeader inherits Rectangle {
 export component PlayerEnhanceMenu inherits VerticalLayout {
     in property <length> rem-size;
     in property <string> preset: "off";
+    in property <bool> software-gl: false;
     in-out property <string> open-group: "";
     callback set-preset(string);
 
@@ -124,6 +126,11 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         font-weight: 700;
         color: Theme.text;
         vertical-alignment: center;
+    }
+
+    if root.software-gl: SoftwareGlBanner {
+        rem-size: root.rem-size;
+        text-size: 0.78 * root.rem-size;
     }
 
     LanguageRow {
