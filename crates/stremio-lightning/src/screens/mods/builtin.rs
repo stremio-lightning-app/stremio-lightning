@@ -19,6 +19,7 @@ pub struct Builtin {
 pub enum Switch {
     SkipIntros,
     PauseOnLostFocus,
+    VideoEnhancer,
 }
 
 impl Switch {
@@ -27,6 +28,7 @@ impl Switch {
         match self {
             Self::SkipIntros => extras.skip_intros,
             Self::PauseOnLostFocus => extras.pause_on_lost_focus,
+            Self::VideoEnhancer => extras.video_enhancer,
         }
     }
 
@@ -34,6 +36,7 @@ impl Switch {
         match self {
             Self::SkipIntros => extras.skip_intros = enabled,
             Self::PauseOnLostFocus => extras.pause_on_lost_focus = enabled,
+            Self::VideoEnhancer => extras.video_enhancer = enabled,
         }
     }
 }
@@ -98,21 +101,14 @@ impl Field {
 
     /// Validates and normalizes an edited value before saving into `LocalExtras`.
     pub fn validate(self, value: &Json) -> Result<Json, String> {
+        let text = value.as_str().map(str::trim).unwrap_or_default();
         match self.validation {
             Validation::None => Ok(value.clone()),
+            Validation::RequiredUuid if is_uuid(text) => Ok(json!(text)),
             Validation::RequiredUuid => {
-                let text = value.as_str().map(str::trim).unwrap_or_default();
-                if is_uuid(text) {
-                    Ok(json!(text))
-                } else {
-                    Err(
-                        "Submitter ID is required: it must be a UUID. Nothing was saved."
-                            .to_owned(),
-                    )
-                }
+                Err("Submitter ID is required: it must be a UUID. Nothing was saved.".to_owned())
             }
             Validation::NonEmptyDefault(fallback) => {
-                let text = value.as_str().map(str::trim).unwrap_or_default();
                 Ok(json!(if text.is_empty() { fallback } else { text }))
             }
         }
@@ -155,6 +151,14 @@ Builtin {
     version: env!("CARGO_PKG_VERSION"),
     description: "Pause video playback when the app window loses focus.",
     switch: Switch::PauseOnLostFocus,
+    fields: &[],
+},
+Builtin {
+    id: "builtin:video-enhancer",
+    name: "Video Enhancer",
+    version: env!("CARGO_PKG_VERSION"),
+    description: "GPU video upscaling shaders (Movie / Anime4K) in the player.",
+    switch: Switch::VideoEnhancer,
     fields: &[],
 }];
 
@@ -226,9 +230,9 @@ pub fn ensure_submitter(extras: &mut LocalExtras, fresh_id: &str) -> bool {
 #[must_use]
 pub fn is_uuid(text: &str) -> bool {
     text.len() == 36
-        && text.chars().enumerate().all(|(at, c)| match at {
-            8 | 13 | 18 | 23 => c == '-',
-            _ => c.is_ascii_hexdigit(),
+        && text.chars().enumerate().all(|(i, c)| {
+            matches!(i, 8 | 13 | 18 | 23) && c == '-'
+                || !matches!(i, 8 | 13 | 18 | 23) && c.is_ascii_hexdigit()
         })
 }
 

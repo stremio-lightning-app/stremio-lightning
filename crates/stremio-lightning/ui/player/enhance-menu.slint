@@ -1,0 +1,240 @@
+// Video Enhancer popover content for PlayerMenusPopup (Off + Movie/Anime dropdowns).
+import { Theme } from "../theme.slint";
+import { LanguageRow } from "menu-rows.slint";
+
+component EnhanceChoiceRow inherits Rectangle {
+    in property <length> rem-size;
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 2.4 * root.rem-size;
+    border-radius: 0.55 * root.rem-size;
+    background: root.selected ? #7b5bf52e : (touch.has-hover ? Theme.overlay-hover : transparent);
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: 0.9 * root.rem-size;
+        padding-right: 0.9 * root.rem-size;
+        spacing: 0.5 * root.rem-size;
+        alignment: space-between;
+        Text {
+            text: root.label;
+            horizontal-stretch: 1;
+            font-size: 1 * root.rem-size;
+            font-weight: root.selected ? 600 : 400;
+            color: root.selected ? Theme.accent-soft : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.hint;
+            font-size: 0.85 * root.rem-size;
+            color: root.selected ? Theme.accent-soft : Theme.text;
+            opacity: root.selected ? 0.85 : 0.55;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component EnhanceGroupHeader inherits Rectangle {
+    in property <length> rem-size;
+    in property <string> title;
+    in property <string> value;
+    in property <bool> active;
+    in property <bool> open;
+    callback toggle;
+
+    height: 3.0 * root.rem-size;
+    border-radius: 0.7 * root.rem-size;
+    background: touch.has-hover ? Theme.overlay : transparent;
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: 1.25 * root.rem-size;
+        padding-right: 1.15 * root.rem-size;
+        spacing: 0.6 * root.rem-size;
+        alignment: space-between;
+        Text {
+            text: root.title;
+            horizontal-stretch: 1;
+            font-size: 1.05 * root.rem-size;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.value;
+            font-size: 0.95 * root.rem-size;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.accent-soft : Theme.text;
+            opacity: root.active ? 1 : 0.6;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 0.85 * root.rem-size;
+                height: 0.85 * root.rem-size;
+                source: root.open ? @image-url("../icons/caret-up.svg") : @image-url("../icons/caret-down.svg");
+                colorize: Theme.text;
+                opacity: 0.7;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+}
+
+export component PlayerEnhanceMenu inherits VerticalLayout {
+    in property <length> rem-size;
+    in property <string> preset: "off";
+    in-out property <string> open-group: "";
+    callback set-preset(string);
+
+    property <bool> is-movie: root.preset == "movie-light" || root.preset == "movie-film"
+        || root.preset == "movie-fast" || root.preset == "movie-hq";
+    property <bool> is-anime: root.preset == "anime-fast" || root.preset == "anime-balanced"
+        || root.preset == "anime-hq";
+    property <string> movie-label: root.preset == "movie-light" ? "Light"
+        : root.preset == "movie-film" ? "Film"
+        : root.preset == "movie-fast" ? "Fast"
+        : root.preset == "movie-hq" ? "HQ" : "Select";
+    property <string> anime-label: root.preset == "anime-fast" ? "Fast"
+        : root.preset == "anime-balanced" ? "Balanced"
+        : root.preset == "anime-hq" ? "HQ" : "Select";
+
+    padding: 0.8 * root.rem-size;
+    spacing: 0.35 * root.rem-size;
+    alignment: start;
+
+    Text {
+        height: 2.0 * root.rem-size;
+        text: "Video Enhancer";
+        font-size: 1 * root.rem-size;
+        font-weight: 700;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+
+    LanguageRow {
+        rem-size: root.rem-size;
+        label: "Off";
+        selected: root.preset == "off";
+        clicked => { root.set-preset("off"); }
+    }
+
+    Rectangle {
+        border-radius: 0.75 * root.rem-size;
+        background: Theme.modal-raised;
+        border-width: 1px;
+        border-color: root.is-movie ? Theme.accent : #ffffff12;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0;
+            alignment: start;
+            EnhanceGroupHeader {
+                rem-size: root.rem-size;
+                title: "Movie";
+                value: root.movie-label;
+                active: root.is-movie;
+                open: root.open-group == "movie";
+                toggle => { root.open-group = root.open-group == "movie" ? "" : "movie"; }
+            }
+            if root.open-group == "movie": VerticalLayout {
+                padding-left: 0.45 * root.rem-size;
+                padding-right: 0.45 * root.rem-size;
+                padding-top: 0.2 * root.rem-size;
+                padding-bottom: 0.25 * root.rem-size;
+                spacing: 0.12 * root.rem-size;
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "Light";
+                    hint: "Chroma + detail";
+                    selected: root.preset == "movie-light";
+                    clicked => { root.set-preset("movie-light"); }
+                }
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "Film";
+                    hint: "Natural grain";
+                    selected: root.preset == "movie-film";
+                    clicked => { root.set-preset("movie-film"); }
+                }
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "Fast";
+                    hint: "FSRCNNX 8";
+                    selected: root.preset == "movie-fast";
+                    clicked => { root.set-preset("movie-fast"); }
+                }
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "HQ";
+                    hint: "FSRCNNX 16";
+                    selected: root.preset == "movie-hq";
+                    clicked => { root.set-preset("movie-hq"); }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: 0.75 * root.rem-size;
+        background: Theme.modal-raised;
+        border-width: 1px;
+        border-color: root.is-anime ? Theme.accent : #ffffff12;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0;
+            alignment: start;
+            EnhanceGroupHeader {
+                rem-size: root.rem-size;
+                title: "Anime";
+                value: root.anime-label;
+                active: root.is-anime;
+                open: root.open-group == "anime";
+                toggle => { root.open-group = root.open-group == "anime" ? "" : "anime"; }
+            }
+            if root.open-group == "anime": VerticalLayout {
+                padding-left: 0.45 * root.rem-size;
+                padding-right: 0.45 * root.rem-size;
+                padding-top: 0.2 * root.rem-size;
+                padding-bottom: 0.25 * root.rem-size;
+                spacing: 0.12 * root.rem-size;
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "Fast";
+                    hint: "Anime4K M";
+                    selected: root.preset == "anime-fast";
+                    clicked => { root.set-preset("anime-fast"); }
+                }
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "Balanced";
+                    hint: "Anime4K L";
+                    selected: root.preset == "anime-balanced";
+                    clicked => { root.set-preset("anime-balanced"); }
+                }
+                EnhanceChoiceRow {
+                    rem-size: root.rem-size;
+                    label: "HQ";
+                    hint: "Anime4K VL";
+                    selected: root.preset == "anime-hq";
+                    clicked => { root.set-preset("anime-hq"); }
+                }
+            }
+        }
+    }
+}

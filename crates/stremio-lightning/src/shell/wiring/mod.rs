@@ -11,6 +11,7 @@ mod discord;
 mod logs_about;
 mod mods;
 mod player;
+mod player_enhance;
 mod player_pip;
 mod player_skip;
 mod player_skip_panel;
@@ -248,6 +249,7 @@ fn wire_player(window: &MainWindow, wiring: &Wiring) {
 
 pub(crate) fn wire(window: &MainWindow, wiring: Wiring) {
     wire_player(window, &wiring);
+    player_enhance::wire(window, &wiring);
     player_pip::wire(window, &wiring);
     details::wire(window, &wiring);
     share::wire(window, &wiring);

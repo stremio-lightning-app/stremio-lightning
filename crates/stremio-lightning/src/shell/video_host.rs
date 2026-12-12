@@ -78,7 +78,7 @@ impl HostState {
             let _ = frame_weak.upgrade_in_event_loop(|w| w.window().request_redraw());
         }) {
             Ok(mut created) => {
-                created.apply_desired(self.config.as_ref(), self.desired);
+                created.apply_desired(self.config.as_ref(), self.desired.clone());
                 let err = created.load_stream(url, resume_at).err();
                 self.session = Some(created);
                 err
@@ -278,6 +278,16 @@ impl VideoPlayer {
             },
         )
     }
+    pub(crate) fn set_video_enhance(&self, shaders: String) {
+        let pre = shaders.clone();
+        let _ = self.set_preinit(
+            move |d| {
+                d.glsl_shaders = Some(pre);
+            },
+            move |s| s.apply_video_enhance(&shaders),
+        );
+    }
+
     pub(crate) fn apply_settings(&self, settings: &PlayerConfig) {
         let mut host = self.state.borrow_mut();
         host.config = Some(settings.clone());

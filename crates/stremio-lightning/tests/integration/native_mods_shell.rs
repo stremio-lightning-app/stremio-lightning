@@ -206,11 +206,19 @@ fn the_screen_lists_what_is_installed_and_its_actions_reach_the_disk() {
     let plugins = cards_of(&data, Page::Plugins);
     assert_eq!(
         file_names(&plugins),
-        ["builtin:aniskip", "builtin:pause-on-lost-focus"]
+        [
+            "builtin:aniskip",
+            "builtin:pause-on-lost-focus",
+            "builtin:video-enhancer"
+        ]
     );
-    assert_eq!(names(&plugins), ["AniSkip", "Pause on losing focus"]);
+    assert_eq!(
+        names(&plugins),
+        ["AniSkip", "Pause on losing focus", "Video Enhancer"]
+    );
     assert!(plugins[0].enabled && plugins[0].has_settings && !plugins[0].removable);
     assert!(!plugins[1].enabled && !plugins[1].has_settings && !plugins[1].removable);
+    assert!(!plugins[2].enabled && !plugins[2].has_settings && !plugins[2].removable);
 
     let themes = cards_of(&data, Page::Themes);
     assert_eq!(names(&themes), ["Amoled Theme", "Green", "Odd", "Red"]);
@@ -349,12 +357,20 @@ fn the_settings_page_saves_builtin_settings_only_on_save() {
             .iter()
             .map(|p| p.filename.as_str())
             .collect::<Vec<_>>(),
-        ["builtin:aniskip", "builtin:pause-on-lost-focus"]
+        [
+            "builtin:aniskip",
+            "builtin:pause-on-lost-focus",
+            "builtin:video-enhancer"
+        ]
     );
     assert_eq!((listed[0].name.as_str(), listed[0].fields), ("AniSkip", 3));
     assert_eq!(
         (listed[1].name.as_str(), listed[1].fields),
         ("Pause on losing focus", 0)
+    );
+    assert_eq!(
+        (listed[2].name.as_str(), listed[2].fields),
+        ("Video Enhancer", 0)
     );
 
     let mut edits = mods::settings::edits("builtin:aniskip", &extras);
@@ -441,9 +457,16 @@ fn the_window_opens_every_page_and_removes_a_theme_in_two_presses() {
                 .filter_map(|row| plugins.row_data(row))
                 .collect();
             let ids: Vec<String> = cards.iter().map(|card| card.filename.to_string()).collect();
-            if ids == ["builtin:aniskip", "builtin:pause-on-lost-focus"]
+            if ids
+                == [
+                    "builtin:aniskip",
+                    "builtin:pause-on-lost-focus",
+                    "builtin:video-enhancer",
+                ]
                 && !cards[1].enabled
                 && !cards[1].has_settings
+                && !cards[2].enabled
+                && !cards[2].has_settings
             {
                 Ok(ids.join(", "))
             } else {

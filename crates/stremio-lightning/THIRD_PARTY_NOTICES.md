@@ -88,3 +88,42 @@ SOFTWARE.
   https://creativecommons.org/licenses/by/3.0/
 - Taken from stremio-web (`assets/images/subtitles_preview.jpg`) for the Settings subtitles preview.
 
+## Video Enhancer GLSL shaders (`assets/shaders/*.glsl`)
+
+- **Anime4K** (`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`, `Anime4K_Restore_CNN_L.glsl`, `Anime4K_Upscale_CNN_x2_L.glsl`, `Anime4K_Restore_CNN_VL.glsl`, `Anime4K_Upscale_CNN_x2_VL.glsl`, `Anime4K_AutoDownscalePre_x2.glsl`, `Anime4K_AutoDownscalePre_x4.glsl`):
+  - Source: https://github.com/bloc97/Anime4K (v4.0.1)
+  - Copyright (c) 2019-2021 bloc97. Licence: MIT License (`AutoDownscalePre` files are Unlicense).
+- **Adaptive Sharpen** (`adaptive-sharpen.glsl`):
+  - Source: https://gist.github.com/igv/8a77e4eb8276753b54bb94c1c50c317e (2021-10-17)
+  - Copyright (c) 2015-2021, bacondither. All rights reserved. Licence: BSD 2-Clause License.
+
+```text
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer in this position and unchanged.
+2. Redistributions in binary form must reproduce the above copyright notice, this
+   list of conditions and the following disclaimer in the documentation and/or
+   other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHORS "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT
+OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+DAMAGE.
+```
+- **FSRCNNX** (`FSRCNNX_x2_8-0-4-1.glsl`, `FSRCNNX_x2_16-0-4-1.glsl`):
+  - Source: https://github.com/igv/FSRCNN-TensorFlow (1.1)
+  - Copyright (C) 2017-2021 igv. Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
+- **KrigBilateral & SSimSuperRes** (`KrigBilateral.glsl`, `SSimSuperRes.glsl`):
+  - Source: https://gist.github.com/igv/a015fc885d5c22e6891820ad89555637 and https://gist.github.com/igv/2364ffa6e81540f29cb7ab4c9bc05b6b
+  - Author: Shiandow. Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
+- **RAVU-Lite AR** (`ravu-lite-ar-r3.glsl`):
+  - Source: https://github.com/bjin/mpv-prescalers (`ravu-lite-ar-r3.hook`)
+  - Licence: GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later).
+

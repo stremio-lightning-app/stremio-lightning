@@ -24,6 +24,7 @@ export component PlayerControlBar inherits Rectangle {
     in property <bool> has-audio;
     in property <bool> has-options;
     in property <bool> skip-submit;
+    in property <bool> video-enhancer;
     in property <[SkipMark]> skip-marks;
     in-out property <bool> remaining-mode;
     in-out property <string> menu;
@@ -125,7 +126,7 @@ export component PlayerControlBar inherits Rectangle {
         property <length> step: self.square + self.gap;
         property <length> last: self.width - self.square;
         property <int> base-cluster: root.has-episodes ? 6 : 5;
-        property <int> cluster-count: self.base-cluster + 1 + (root.skip-submit ? 1 : 0);
+        property <int> cluster-count: self.base-cluster + 1 + (root.skip-submit ? 1 : 0) + (root.video-enhancer ? 1 : 0);
         property <length> cluster: self.cluster-count * bar.step - self.gap;
         property <int> left-count: root.has-next ? 3 : 2;
         property <length> volume-room: self.width - self.left-count * bar.step - self.cluster - 1 * root.rem-size;
@@ -178,8 +179,18 @@ export component PlayerControlBar inherits Rectangle {
                 }
             }
         }
-        PlayerButton {
+        if root.video-enhancer: PlayerButton {
             x: bar.last - (bar.base-cluster + (root.skip-submit ? 1 : 0)) * bar.step;
+            rem-size: root.rem-size;
+            glyph: @image-url("../icons/sparkles.svg");
+            lit: root.menu == "enhance";
+            clicked => {
+                root.menu = root.menu == "enhance" ? "" : "enhance";
+                root.drawer-open = false;
+            }
+        }
+        PlayerButton {
+            x: bar.last - (bar.base-cluster + (root.skip-submit ? 1 : 0) + (root.video-enhancer ? 1 : 0)) * bar.step;
             rem-size: root.rem-size;
             glyph: @image-url("../icons/speed.svg");
             lit: root.menu == "speed";

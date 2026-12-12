@@ -11,6 +11,7 @@ pub use super::profile_store::{
     AccountProfiles, LocalProfile, LocalProfileAvatar, ProfilesSettings, DEFAULT_AVATAR_SVG_ID,
     MAX_PROFILES, MAX_PROFILE_NAME_LEN,
 };
+pub use super::video_enhancer::{EnhancePreset, VideoEnhancerSettings};
 
 /// Stable identity of an addon catalog (mirrors `stremio-core` `ResourceRequest`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -98,6 +99,10 @@ pub struct LocalExtras {
     pub pip: PipSettings,
     #[serde(default)]
     pub dismissed_update_version: Option<String>,
+    #[serde(default)]
+    pub video_enhancer: bool,
+    #[serde(default)]
+    pub video_enhancer_settings: VideoEnhancerSettings,
 }
 
 fn yes() -> bool {
@@ -119,6 +124,8 @@ impl Default for LocalExtras {
             profiles: ProfilesSettings::default(),
             pip: PipSettings::default(),
             dismissed_update_version: None,
+            video_enhancer: false,
+            video_enhancer_settings: VideoEnhancerSettings::default(),
         }
     }
 }
@@ -172,14 +179,25 @@ mod tests {
         assert!(!extras.wrap_streams);
         assert!(!extras.pause_on_lost_focus);
         assert!(extras.dismissed_update_version.is_none());
+        assert!(!extras.video_enhancer);
+        assert_eq!(extras.video_enhancer_settings.preset, EnhancePreset::Off);
         extras.wrap_streams = true;
         extras.pause_on_lost_focus = true;
         extras.dismissed_update_version = Some("0.3.0".into());
+        extras.video_enhancer = true;
+        extras.video_enhancer_settings = VideoEnhancerSettings {
+            preset: EnhancePreset::AnimeHq,
+        };
         extras.save(&dir);
         let reloaded = LocalExtras::load(&dir);
         assert!(reloaded.wrap_streams);
         assert!(reloaded.pause_on_lost_focus);
         assert_eq!(reloaded.dismissed_update_version.as_deref(), Some("0.3.0"));
+        assert!(reloaded.video_enhancer);
+        assert_eq!(
+            reloaded.video_enhancer_settings.preset,
+            EnhancePreset::AnimeHq
+        );
 
         let legacy = dir.join("legacy");
         std::fs::create_dir_all(&legacy).unwrap();

@@ -34,3 +34,4 @@ pub mod theme;
 pub mod torrent_meta;
 pub mod tray;
 pub(crate) mod update;
+pub mod video_enhancer;

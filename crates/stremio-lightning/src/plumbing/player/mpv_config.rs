@@ -92,3 +92,54 @@ pub(super) fn apply_config(mpv: &Mpv, settings: &PlayerConfig) {
         }
     }
 }
+
+pub(super) fn fbo_format_for_shaders(glsl_shaders: &str) -> &'static str {
+    // CNN shaders (Anime4K, FSRCNNX) write signed negative/positive feature maps; rgba8
+    // clamps negatives to 0 and turns them into color tints, so switch to rgba16f when active.
+    if glsl_shaders.is_empty() {
+        "rgba8"
+    } else {
+        "rgba16f"
+    }
+}
+
+pub(super) fn shader_property_updates(glsl_shaders: &str) -> [(&'static str, &str); 2] {
+    let fbo = fbo_format_for_shaders(glsl_shaders);
+    if glsl_shaders.is_empty() {
+        [("glsl-shaders", ""), ("fbo-format", fbo)]
+    } else {
+        [("fbo-format", fbo), ("glsl-shaders", glsl_shaders)]
+    }
+}
+
+pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
+    for (prop, val) in shader_property_updates(glsl_shaders) {
+        let _ = mpv.set_property(prop, val);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fbo_format_for_shaders, shader_property_updates};
+
+    #[test]
+    fn fbo_format_switches_between_rgba8_and_rgba16f() {
+        assert_eq!(fbo_format_for_shaders(""), "rgba8");
+        assert_eq!(fbo_format_for_shaders("KrigBilateral.glsl"), "rgba16f");
+    }
+
+    #[test]
+    fn shader_updates_clear_shaders_before_lowering_fbo_format() {
+        assert_eq!(
+            shader_property_updates(""),
+            [("glsl-shaders", ""), ("fbo-format", "rgba8")]
+        );
+        assert_eq!(
+            shader_property_updates("KrigBilateral.glsl"),
+            [
+                ("fbo-format", "rgba16f"),
+                ("glsl-shaders", "KrigBilateral.glsl")
+            ]
+        );
+    }
+}

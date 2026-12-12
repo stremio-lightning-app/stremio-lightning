@@ -218,9 +218,13 @@ mod tests {
                 .iter()
                 .map(|p| p.filename.as_str())
                 .collect::<Vec<_>>(),
-            ["builtin:aniskip", "builtin:pause-on-lost-focus"]
+            [
+                "builtin:aniskip",
+                "builtin:pause-on-lost-focus",
+                "builtin:video-enhancer"
+            ]
         );
-        assert_eq!(d.about.counts[0].value, "2");
+        assert_eq!(d.about.counts[0].value, "3");
         assert_eq!(d.about.counts[1].value, "1");
         assert_eq!(d.about.enabled[0].value, "builtin:aniskip");
 
@@ -231,7 +235,7 @@ mod tests {
             true
         ));
         let enabled_data = data(Path::new("/themes"), &enabled_extras, Ok(&[]));
-        assert_eq!(enabled_data.about.counts[0].value, "2");
+        assert_eq!(enabled_data.about.counts[0].value, "3");
         assert_eq!(enabled_data.about.counts[1].value, "2");
         assert_eq!(
             enabled_data.about.enabled[0].value,
