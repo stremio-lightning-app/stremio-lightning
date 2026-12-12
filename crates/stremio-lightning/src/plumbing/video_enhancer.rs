@@ -151,15 +151,16 @@ pub struct VideoEnhancerSettings {
 }
 
 /// Resolves the `glsl-shaders` list to apply for the current mod state, returning `Ok(None)`
-/// on startup when inactive (`!enabled` or `Off`) so custom user `mpv.conf` shaders stay intact.
+/// when inactive (`!enabled` or `Off`) unless `clear_when_off` is set, keeping custom `mpv.conf`
+/// shaders intact.
 pub(crate) fn resolve_mpv_shaders(
     data_dir: &Path,
     enabled: bool,
     preset: EnhancePreset,
-    force_mpv: bool,
+    clear_when_off: bool,
 ) -> Result<Option<String>, String> {
     let active = if enabled { preset } else { EnhancePreset::Off };
-    if !force_mpv && active == EnhancePreset::Off {
+    if !clear_when_off && active == EnhancePreset::Off {
         return Ok(None);
     }
     mpv_glsl_shaders(data_dir, active).map(Some)

@@ -7,7 +7,7 @@ use crate::plumbing::{logs, video_enhancer};
 use crate::{MainWindow, PlayerUi};
 
 impl Wiring {
-    pub(crate) fn apply_video_enhancer(&self, force_mpv: bool) {
+    pub(crate) fn apply_video_enhancer(&self, clear_when_off: bool) {
         let (enabled, settings) = {
             let extras = self.app.local_extras();
             (extras.video_enhancer, extras.video_enhancer_settings)
@@ -16,7 +16,7 @@ impl Wiring {
             self.app.data_dir(),
             enabled,
             settings.preset,
-            force_mpv,
+            clear_when_off,
         ) {
             Ok(Some(shaders)) => self.video.set_video_enhance(shaders),
             Ok(None) => {}
