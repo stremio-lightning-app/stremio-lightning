@@ -261,7 +261,7 @@ export component PlayerScreen inherits Rectangle {
         pick-skip-kind(k) => { PlayerUi.pick-skip-kind(k); }
         submit-skip(k, s, e) => { PlayerUi.submit-skip(k, s, e); }
         vote-skip(id, up) => { PlayerUi.vote-skip(id, up); }
-        close => { PlayerUi.menu = ; }
+        close => { PlayerUi.menu = ""; }
     }
     if !PlayerUi.pip && root.drawer-open: PlayerSideDrawer {
         x: root.width - self.width; y: 0; height: root.height; rem-size: root.rem-size;
