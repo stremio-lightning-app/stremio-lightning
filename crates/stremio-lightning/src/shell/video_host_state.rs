@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use slint::{GraphicsAPI, Weak};
+use slint::{ComponentHandle, GraphicsAPI, Weak};
 
 use crate::plumbing::logs::Logs;
 use crate::plumbing::player::{
@@ -19,6 +19,7 @@ pub(super) type RendererListener = Rc<dyn Fn(bool)>;
 pub(super) struct HostState {
     pub(super) session: Option<MpvSession>,
     pub(super) gl_available: bool,
+    pub(super) software_gl: Option<bool>,
     pub(super) config: Option<PlayerConfig>,
     pub(super) desired: DesiredSettings,
     pub(super) pending_play: Option<(String, f64)>,
@@ -43,6 +44,7 @@ impl HostState {
                 false
             }
         };
+        self.software_gl = Some(is_software);
         if let Some(listener) = self.renderer_listener.as_ref() {
             listener(is_software);
         }
@@ -50,6 +52,7 @@ impl HostState {
 
     pub(super) fn on_teardown(&mut self) {
         self.gl_available = false;
+        self.software_gl = None;
         drop(self.session.take());
         if let Some(listener) = self.renderer_listener.as_ref() {
             listener(false);

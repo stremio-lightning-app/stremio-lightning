@@ -213,7 +213,7 @@ export component ModCardView inherits Rectangle {
                 + root.data.warnings.length * 1.2 * root.rem-size + 0.15 * root.rem-size;
             width: root.text-width;
             rem-size: root.rem-size;
-            active: root.software-gl;
+            active: root.software-gl && !ClassStyles.mod-warning.hidden;
         }
 
         mod-toggle-container := Rectangle {

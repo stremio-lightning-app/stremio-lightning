@@ -10,7 +10,7 @@ export component SoftwareGlBanner inherits Rectangle {
     height: root.active ? content.preferred-height : 0px;
     border-radius: 0.45 * root.rem-size;
     background: #ffba191a;
-    border-width: 1px;
+    border-width: root.active ? 1px : 0px;
     border-color: #ffba1955;
 
     content := VerticalLayout {

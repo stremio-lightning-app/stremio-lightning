@@ -75,7 +75,15 @@ impl VideoPlayer {
     }
 
     pub(crate) fn listen_renderer(&self, listener: impl Fn(bool) + 'static) {
-        self.state.borrow_mut().renderer_listener = Some(Rc::new(listener));
+        let listener: super::video_host_state::RendererListener = Rc::new(listener);
+        let current = {
+            let mut state = self.state.borrow_mut();
+            state.renderer_listener = Some(Rc::clone(&listener));
+            state.software_gl
+        };
+        if let Some(is_software) = current {
+            listener(is_software);
+        }
     }
     pub(crate) fn show(&self, showing: bool) {
         self.state.borrow_mut().showing = showing;
