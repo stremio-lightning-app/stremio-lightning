@@ -127,6 +127,12 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   assert.equal(favRes.headers.get("Content-Type"), "image/png");
   assert.ok((await favRes.arrayBuffer()).byteLength > 1000);
 
+  const missingSecret = await worker.fetch(
+    new Request("https://qa.example/api/reports", { method: "POST", body: SAMPLE_MD }),
+    { QA_STORE: env.QA_STORE },
+  );
+  assert.equal(missingSecret.status, 401);
+
   const unauth = await worker.fetch(
     new Request("https://qa.example/api/reports", { method: "POST", body: SAMPLE_MD }),
     env,
@@ -149,7 +155,7 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   const putMedia = await worker.fetch(
     new Request(`${created.mediaUploadBase}/media/rapid-toggle.mp4`, {
       method: "PUT",
-      headers: { Authorization: "Bearer secret-token", "Content-Type": "video/mp4" },
+      headers: { Authorization: "Bearer secret-token", "Content-Type": "text/html" },
       body: videoBytes,
     }),
     env,
@@ -179,6 +185,36 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
       new vm.Script(script);
     }
   }
+
+  const pageScripts = [...pageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const makeEl = () => ({
+    innerHTML: "",
+    textContent: "",
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {},
+  });
+  const byId = new Map();
+  const sandbox = {
+    localStorage: { getItem: () => null, setItem() {} },
+    matchMedia: () => ({ matches: false }),
+    location: { origin: "https://qa.example", pathname: `/r/${created.id}`, hash: "" },
+    history: { replaceState() {} },
+    document: {
+      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
+      getElementById: (id) => byId.get(id) || byId.set(id, makeEl()).get(id),
+      querySelectorAll: () => [],
+    },
+    window: { addEventListener() {} },
+    encodeURIComponent,
+    decodeURIComponent,
+    setTimeout,
+  };
+  vm.createContext(sandbox);
+  for (const s of pageScripts) vm.runInContext(s, sandbox);
+  assert.equal(byId.get("tally").innerHTML, "<span>1 to fix</span><span>1 passed</span>");
+  assert.equal(sandbox.mediaUrl("https://cdn.example/a.mp4"), "https://cdn.example/a.mp4");
+  assert.equal(sandbox.mediaUrl("/media/a.mp4"), `/media/${created.id}/media/a.mp4`);
+  assert.match(sandbox.issueUrl({ id: "x", title: "Bug", mediaFile: "https://cdn.example/a.mp4", priority: "Bug" }), /Evidence%3A%20https%3A%2F%2Fcdn\.example/);
 
   const reportJson = await (await worker.fetch(new Request(created.apiUrl), env)).json();
   const itemId = reportJson.items[0].id;

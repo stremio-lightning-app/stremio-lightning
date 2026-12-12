@@ -438,7 +438,7 @@ const COLUMNS = [
 
 const state = {
   view: "board",
-  selectedId: location.hash ? location.hash.slice(1) : null,
+  selectedId: (() => { try { return location.hash ? decodeURIComponent(location.hash.slice(1)) : null; } catch { return location.hash.slice(1); } })(),
   dragId: null
 };
 
@@ -457,10 +457,11 @@ function issueUrl(item) {
   const reportLink = location.origin + "/r/" + encodeURIComponent(REPORT.id) + "#" + encodeURIComponent(item.id);
   const title = "[QA] " + item.title;
   const labels = item.scope === "pre-existing" ? "bug,qa-finding" : "bug,qa-finding,ready-for-agent";
+  const evidenceUrl = mediaUrl(item.mediaFile);
   const body = [
     "QA report: " + reportLink,
     (REPORT.pr ? "PR #" + REPORT.pr + " " : "") + (REPORT.commit ? "(" + REPORT.commit + ") " : "") + "| " + item.priority,
-    item.mediaFile ? "Evidence: " + location.origin + mediaUrl(item.mediaFile) : "",
+    evidenceUrl ? "Evidence: " + (evidenceUrl.startsWith("/") ? location.origin + evidenceUrl : evidenceUrl) : "",
     "", "### Expected", item.expected || "",
     "", "### Actual", item.actual || "",
     "", "### Steps", ...(item.steps || []).map((s, i) => (i + 1) + ". " + s),
@@ -594,7 +595,7 @@ function renderDrawer() {
     '<div class="drawer-foot">' +
       '<button class="btn" id="copy-link">Copy link</button>' +
       (item.column !== "passed"
-        ? '<a class="btn btn-primary" href="' + issueUrl(item) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>'
+        ? '<a class="btn btn-primary" href="' + esc(issueUrl(item)) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>'
         : '<span style="font-size:12.5px;color:var(--text-3)">In Passed</span>') +
     '</div>';
 

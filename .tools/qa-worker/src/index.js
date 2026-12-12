@@ -31,7 +31,7 @@ function constantTimeEqual(a, b) {
 
 function isAuthorized(request, env) {
   const secret = env.QA_API_TOKEN;
-  if (!secret) return true;
+  if (!secret) return false;
   const header = request.headers.get("Authorization") || "";
   if (!header.startsWith("Bearer ")) return false;
   return constantTimeEqual(header.slice(7).trim(), secret);
@@ -268,7 +268,7 @@ export default {
         return json({ error: "Media file exceeds 24 MB limit. Re-encode clip with ffmpeg -crf 28." }, 413);
       }
 
-      const ct = request.headers.get("Content-Type") || contentTypeFor(mediaPath);
+      const ct = contentTypeFor(mediaPath);
       await kv.put(`media:${id}:${mediaPath}`, buf, {
         metadata: { contentType: ct, size: buf.byteLength },
       });
