@@ -8,6 +8,7 @@ use crate::plumbing::theme::store::InstalledTheme;
 
 pub mod about;
 pub mod builtin;
+mod builtin_themes;
 pub mod catalogue;
 pub mod log_filter;
 pub mod log_selection;

@@ -12,6 +12,7 @@ pub struct Builtin {
     pub version: &'static str,
     pub description: &'static str,
     pub switch: Switch,
+    pub needs_gpu: bool,
     pub fields: &'static [Field],
 }
 
@@ -121,6 +122,7 @@ pub const ALL: &[Builtin] = &[Builtin {
     version: env!("CARGO_PKG_VERSION"),
     description: "Skip anime openings, endings and recaps, read from AniSkip v2.",
     switch: Switch::SkipIntros,
+    needs_gpu: false,
     fields: &[
         Field {
             key: "provider_name",
@@ -151,6 +153,7 @@ Builtin {
     version: env!("CARGO_PKG_VERSION"),
     description: "Pause video playback when the app window loses focus.",
     switch: Switch::PauseOnLostFocus,
+    needs_gpu: false,
     fields: &[],
 },
 Builtin {
@@ -159,6 +162,7 @@ Builtin {
     version: env!("CARGO_PKG_VERSION"),
     description: "GPU video upscaling shaders (Movie / Anime4K) in the player.",
     switch: Switch::VideoEnhancer,
+    needs_gpu: true,
     fields: &[],
 }];
 
@@ -251,48 +255,12 @@ pub fn cards(extras: &LocalExtras) -> Vec<ModCard> {
             warnings: Vec::new(),
             removable: false,
             builtin: true,
+            needs_gpu: b.needs_gpu,
         })
         .collect()
 }
 
-pub struct BuiltinTheme {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub version: &'static str,
-    pub description: &'static str,
-}
-
-pub const THEMES: &[BuiltinTheme] = &[BuiltinTheme {
-    id: "builtin:amoled",
-    name: "Amoled Theme",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "A theme that uses amoled pitch black color.",
-}];
-
-#[must_use]
-pub fn get_theme(id: &str) -> Option<&'static BuiltinTheme> {
-    THEMES.iter().find(|t| t.id == id)
-}
-
-#[must_use]
-pub fn theme_cards(extras: &LocalExtras) -> Vec<ModCard> {
-    THEMES
-        .iter()
-        .map(|t| ModCard {
-            id: t.id.to_owned(),
-            filename: t.id.to_owned(),
-            name: t.name.to_owned(),
-            author: String::new(),
-            version: t.version.to_owned(),
-            description: t.description.to_owned(),
-            enabled: extras.enabled_themes.iter().any(|name| name == t.id),
-            has_settings: false,
-            warnings: Vec::new(),
-            removable: false,
-            builtin: true,
-        })
-        .collect()
-}
+pub use super::builtin_themes::{get_theme, theme_cards, BuiltinTheme, THEMES};
 
 #[cfg(test)]
 #[path = "builtin_tests.rs"]

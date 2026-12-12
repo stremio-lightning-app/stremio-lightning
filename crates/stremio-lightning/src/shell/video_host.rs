@@ -6,9 +6,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, GraphicsAPI, RenderingState, Timer, TimerMode, Weak};
+use slint::{ComponentHandle, RenderingState, Timer, TimerMode, Weak};
 use stremio_core::types::player::VideoScale;
 
+use super::video_host_state::HostState;
 use crate::plumbing::logs::Logs;
 use crate::plumbing::player::{
     player_unavailable, DesiredSettings, MpvSession, PlayerConfig, Status,
@@ -17,91 +18,6 @@ use crate::MainWindow;
 
 const TICK: Duration = Duration::from_millis(200);
 const UNAVAILABLE: &str = "video playback is not available in this window";
-
-type StatusListener = Rc<dyn Fn(Status)>;
-
-#[derive(Default)]
-struct HostState {
-    session: Option<MpvSession>,
-    gl_available: bool,
-    config: Option<PlayerConfig>,
-    desired: DesiredSettings,
-    pending_play: Option<(String, f64)>,
-    pending_error: Option<String>,
-    teardown_requested: bool,
-    showing: bool,
-    status: Status,
-    listener: Option<StatusListener>,
-}
-
-impl HostState {
-    fn on_before_rendering(&mut self, api: &GraphicsAPI<'_>, weak: &Weak<MainWindow>, logs: &Logs) {
-        if self.teardown_requested && self.pending_play.is_none() && !self.showing {
-            self.teardown_requested = false;
-            drop(self.session.take());
-            return;
-        }
-        self.teardown_requested = false;
-        if let Some((url, resume_at)) = self.pending_play.take() {
-            if let Some(error) = self.start_or_load(api, weak, logs, &url, resume_at) {
-                self.pending_error = Some(format!("Can't play this stream: {error}"));
-            }
-        }
-        if self.showing {
-            if let (Some(s), Some(w)) = (self.session.as_ref(), weak.upgrade()) {
-                let size = w.window().size();
-                s.draw(size.width as i32, size.height as i32);
-            }
-        }
-    }
-
-    fn start_or_load(
-        &mut self,
-        api: &GraphicsAPI<'_>,
-        weak: &Weak<MainWindow>,
-        logs: &Logs,
-        url: &str,
-        resume_at: f64,
-    ) -> Option<String> {
-        if let Some(existing) = self.session.as_mut() {
-            return existing.load_stream(url, resume_at).err();
-        }
-        let GraphicsAPI::NativeOpenGL { get_proc_address } = api else {
-            return Some(UNAVAILABLE.to_owned());
-        };
-        let frame_weak = weak.clone();
-        let cfg_path = self
-            .config
-            .as_ref()
-            .and_then(|c| c.mpv_config_path.as_deref());
-        match MpvSession::open(get_proc_address, cfg_path, logs, move || {
-            let _ = frame_weak.upgrade_in_event_loop(|w| w.window().request_redraw());
-        }) {
-            Ok(mut created) => {
-                created.apply_desired(self.config.as_ref(), self.desired.clone());
-                let err = created.load_stream(url, resume_at).err();
-                self.session = Some(created);
-                err
-            }
-            Err(error) => {
-                player_unavailable(logs, &error);
-                Some(error)
-            }
-        }
-    }
-
-    fn poll_tick(&mut self, logs: &Logs) -> Option<(Status, Option<StatusListener>, bool)> {
-        if let Some(error) = self.pending_error.take() {
-            self.status.loaded = false;
-            self.status.error = error;
-            return Some((self.status.clone(), self.listener.clone(), false));
-        }
-        let previous = self.status.clone();
-        let next = self.session.as_mut()?.poll_status(&previous, logs)?;
-        self.status = next.clone();
-        Some((next, self.listener.clone(), self.showing))
-    }
-}
 
 #[derive(Clone)]
 pub(crate) struct VideoPlayer {
@@ -118,14 +34,9 @@ impl VideoPlayer {
             move |rendering, api| {
                 let mut host = state.borrow_mut();
                 match rendering {
-                    RenderingState::RenderingSetup => {
-                        host.gl_available = matches!(api, GraphicsAPI::NativeOpenGL { .. });
-                    }
+                    RenderingState::RenderingSetup => host.on_setup(api),
                     RenderingState::BeforeRendering => host.on_before_rendering(api, &weak, &logs),
-                    RenderingState::RenderingTeardown => {
-                        host.gl_available = false;
-                        drop(host.session.take());
-                    }
+                    RenderingState::RenderingTeardown => host.on_teardown(),
                     _ => {}
                 }
             }
@@ -161,6 +72,18 @@ impl VideoPlayer {
 
     pub(crate) fn listen(&self, listener: impl Fn(Status) + 'static) {
         self.state.borrow_mut().listener = Some(Rc::new(listener));
+    }
+
+    pub(crate) fn listen_renderer(&self, listener: impl Fn(bool) + 'static) {
+        let listener: super::video_host_state::RendererListener = Rc::new(listener);
+        let current = {
+            let mut state = self.state.borrow_mut();
+            state.renderer_listener = Some(Rc::clone(&listener));
+            state.software_gl
+        };
+        if let Some(is_software) = current {
+            listener(is_software);
+        }
     }
     pub(crate) fn show(&self, showing: bool) {
         self.state.borrow_mut().showing = showing;

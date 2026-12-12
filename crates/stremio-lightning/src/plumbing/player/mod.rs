@@ -7,6 +7,7 @@ mod gl;
 mod mpv;
 mod mpv_config;
 
+pub(crate) use gl::is_software_gl_renderer;
 pub(crate) use mpv::MpvSession;
 
 #[derive(Clone)]

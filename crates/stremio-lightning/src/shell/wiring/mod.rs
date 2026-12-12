@@ -38,7 +38,7 @@ use crate::plumbing::stream_server::Supervisor;
 use crate::screens::player::skip::SkipSession;
 use crate::screens::player::SubtitleChoice;
 use crate::shell::video_host::VideoPlayer;
-use crate::{MainWindow, PlayerUi};
+use crate::{MainWindow, ModsUi, PlayerUi};
 
 pub(crate) use player::Playback;
 
@@ -63,6 +63,17 @@ pub(crate) fn show_timed_toast(
     });
 }
 pub(crate) use player_tracks::ShownTracks;
+
+impl Wiring {
+    pub(crate) fn set_software_gl(&self, is_software: bool) {
+        if let Some(window) = self.window.upgrade() {
+            window
+                .global::<PlayerUi>()
+                .set_enhance_software_gl(is_software);
+            window.global::<ModsUi>().set_software_gl(is_software);
+        }
+    }
+}
 
 pub(super) fn active_screen_of(window: &MainWindow) -> ActiveScreen {
     if window.get_playing() {
