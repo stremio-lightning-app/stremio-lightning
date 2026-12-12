@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import worker from "../src/index.js";
 import { parseMarkdownReport } from "../src/markdown.js";
 
@@ -167,11 +168,17 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   assert.equal(rangeRes.headers.get("Content-Type"), "video/mp4");
   assert.deepEqual(new Uint8Array(await rangeRes.arrayBuffer()), new Uint8Array([0, 1, 2, 3]));
 
+  const indexHtml = await (await worker.fetch(new Request("https://qa.example/"), env)).text();
   const pageRes = await worker.fetch(new Request(created.url), env);
   assert.equal(pageRes.status, 200);
   const pageHtml = await pageRes.text();
   assert.match(pageHtml, /Picture-in-Picture/);
   assert.match(pageHtml, /corner-shape: squircle/);
+  for (const html of [indexHtml, pageHtml]) {
+    for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      new vm.Script(script);
+    }
+  }
 
   const reportJson = await (await worker.fetch(new Request(created.apiUrl), env)).json();
   const itemId = reportJson.items[0].id;

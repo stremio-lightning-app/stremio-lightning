@@ -448,8 +448,8 @@ function esc(s) {
 
 function mediaUrl(file) {
   if (!file) return "";
-  if (/^https?:\/\//.test(file)) return file;
-  const clean = file.replace(/^\/+/, "");
+  if (/^https?:\\/\\//.test(file)) return file;
+  const clean = file.replace(/^\\/+/, "");
   return "/media/" + encodeURIComponent(REPORT.id) + "/" + clean.split("/").map(encodeURIComponent).join("/");
 }
 
@@ -465,7 +465,7 @@ function issueUrl(item) {
     "", "### Actual", item.actual || "",
     "", "### Steps", ...(item.steps || []).map((s, i) => (i + 1) + ". " + s),
     "", "### Logs", "\x60\x60\x60text", item.logs || "No output emitted.", "\x60\x60\x60"
-  ].filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\n");
+  ].filter((x, i, a) => x !== "" || a[i - 1] !== "").join("\\n");
   return GITHUB_REPO + "/issues/new?title=" + encodeURIComponent(title) + "&labels=" + encodeURIComponent(labels) + "&body=" + encodeURIComponent(body);
 }
 
