@@ -15,6 +15,8 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
     in property <float> subtitles-position;
     in property <int> focus-index: -1;
     in property <int> activate-trigger: 0;
+    in property <int> step-trigger: 0;
+    in property <int> step-delta: 0;
 
     callback choose-language(string);
     callback choose-subtitles(string);
@@ -22,15 +24,43 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
     callback step-subtitles-size(int);
     callback step-subtitles-position(int);
 
+    property <int> stepper-base: 1 + root.subtitle-languages.length + root.subtitle-variants.length;
+
+    function ensure-visible(list-h: length, content-h: length, cur-y: length, row: int, step: length) -> length {
+        if (list-h <= 0px || content-h <= list-h) { return 0px; }
+        if (row * step < -cur-y) { return -(row * step); }
+        if ((row + 1) * step > -cur-y + list-h) {
+            return Math.max(list-h - content-h, list-h - (row + 1) * step);
+        }
+        cur-y
+    }
+
+    changed focus-index => {
+        if (root.focus-index >= 0 && root.focus-index <= root.subtitle-languages.length) {
+            lang-list.content-y = root.ensure-visible(lang-list.height, lang-list.content-height, lang-list.content-y, root.focus-index, 4 * root.rem-size);
+        } else if (root.focus-index > root.subtitle-languages.length && root.focus-index < root.stepper-base) {
+            variant-list.content-y = root.ensure-visible(variant-list.height, variant-list.content-height, variant-list.content-y, root.focus-index - 1 - root.subtitle-languages.length, 4.5 * root.rem-size);
+        }
+    }
     changed activate-trigger => { root.activate-focused(); }
+    changed step-trigger => { root.step-focused(root.step-delta); }
 
     function activate-focused() {
         if (root.focus-index == 0) { root.choose-language(""); }
         else if (root.focus-index <= root.subtitle-languages.length) {
             root.choose-language(root.subtitle-languages[root.focus-index - 1].code);
-        } else {
+        } else if (root.focus-index < root.stepper-base) {
             root.choose-subtitles(root.subtitle-variants[root.focus-index - 1 - root.subtitle-languages.length].id);
+        } else {
+            root.step-focused(1);
         }
+    }
+
+    function step-focused(delta: int) {
+        if (!root.subtitles-enabled || delta == 0) { return; }
+        if (root.focus-index == root.stepper-base) { root.step-subtitles-offset(delta); }
+        else if (root.focus-index == root.stepper-base + 1) { root.step-subtitles-size(delta); }
+        else if (root.focus-index == root.stepper-base + 2) { root.step-subtitles-position(delta); }
     }
 
     alignment: start;
@@ -43,7 +73,7 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
             rem-size: root.rem-size;
             title: "Subtitles Languages";
         }
-        Flickable {
+        lang-list := Flickable {
             width: parent.width;
             height: root.list-height;
             VerticalLayout {
@@ -78,10 +108,11 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
             rem-size: root.rem-size;
             title: "Subtitles Variants";
         }
-        if root.subtitle-variants.length > 0: Flickable {
+        variant-list := Flickable {
+            visible: root.subtitle-variants.length > 0;
             width: parent.width;
-            height: root.list-height;
-            VerticalLayout {
+            height: root.subtitle-variants.length > 0 ? root.list-height : 0px;
+            if root.subtitle-variants.length > 0: VerticalLayout {
                 spacing: 0.5 * root.rem-size;
                 padding-left: 1 * root.rem-size;
                 padding-right: 1 * root.rem-size;
@@ -129,6 +160,7 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
             heading: "Delay";
             value: (Math.round(root.subtitles-offset) / 1000).to-fixed(2) + " s";
             enabled: root.subtitles-enabled;
+            focused: root.focus-index == root.stepper-base;
             stepped(delta) => { root.step-subtitles-offset(delta); }
         }
         SettingsStepper {
@@ -136,6 +168,7 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
             heading: "Size";
             value: Math.round(root.subtitles-size) + " %";
             enabled: root.subtitles-enabled;
+            focused: root.focus-index == root.stepper-base + 1;
             stepped(delta) => { root.step-subtitles-size(delta); }
         }
         SettingsStepper {
@@ -143,6 +176,7 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
             heading: "Vertical Position";
             value: Math.round(root.subtitles-position) + " %";
             enabled: root.subtitles-enabled;
+            focused: root.focus-index == root.stepper-base + 2;
             stepped(delta) => { root.step-subtitles-position(delta); }
         }
     }

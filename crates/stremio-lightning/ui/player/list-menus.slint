@@ -1,0 +1,70 @@
+// Scrollable Audio Tracks and Options popups with keyboard-focus scroll-into-view.
+import { OptionRow, TrackRow } from "menu-rows.slint";
+import { PlayerOption, PlayerTrack } from "types.slint";
+
+export component AudioTrackList inherits Flickable {
+    in property <length> rem-size;
+    in property <[PlayerTrack]> audio-tracks;
+    in property <int> focus-index: -1;
+    callback select-audio(string);
+
+    changed focus-index => {
+        if (root.focus-index < 0 || root.height <= 0px || self.content-height <= root.height) {
+            if (self.content-height <= root.height) { self.content-y = 0px; }
+            return;
+        }
+        if (root.focus-index * 4.5 * root.rem-size < -self.content-y) {
+            self.content-y = -(root.focus-index * 4.5 * root.rem-size);
+        } else if ((root.focus-index + 1) * 4.5 * root.rem-size > -self.content-y + root.height) {
+            self.content-y = Math.max(root.height - self.content-height, root.height - (root.focus-index + 1) * 4.5 * root.rem-size);
+        }
+    }
+
+    VerticalLayout {
+        spacing: 0.5 * root.rem-size;
+        padding-left: 1 * root.rem-size;
+        padding-right: 1 * root.rem-size;
+        padding-bottom: 1 * root.rem-size;
+        alignment: start;
+        for track[idx] in root.audio-tracks: TrackRow {
+            rem-size: root.rem-size;
+            primary: track.language;
+            secondary: track.title;
+            selected: track.selected;
+            focused: root.focus-index == idx;
+            clicked => { root.select-audio(track.id); }
+        }
+    }
+}
+
+export component PlayerOptionsList inherits Flickable {
+    in property <length> rem-size;
+    in property <length> gap;
+    in property <[PlayerOption]> options;
+    in property <int> focus-index: -1;
+    callback choose-option(string);
+
+    changed focus-index => {
+        if (root.focus-index < 0 || root.height <= 0px || self.content-height <= root.height) {
+            if (self.content-height <= root.height) { self.content-y = 0px; }
+            return;
+        }
+        if (root.focus-index * (3.5 * root.rem-size + root.gap) < -self.content-y) {
+            self.content-y = -(root.focus-index * (3.5 * root.rem-size + root.gap));
+        } else if ((root.focus-index + 1) * (3.5 * root.rem-size + root.gap) > -self.content-y + root.height) {
+            self.content-y = Math.max(root.height - self.content-height, root.height - (root.focus-index + 1) * (3.5 * root.rem-size + root.gap));
+        }
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        spacing: root.gap;
+        alignment: start;
+        for option[idx] in root.options: OptionRow {
+            rem-size: root.rem-size;
+            option: option;
+            focused: root.focus-index == idx;
+            clicked => { root.choose-option(option.action); }
+        }
+    }
+}

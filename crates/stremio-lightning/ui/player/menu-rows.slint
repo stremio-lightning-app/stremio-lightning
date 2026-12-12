@@ -128,6 +128,7 @@ export component SettingsStepper inherits VerticalLayout {
     in property <string> heading;
     in property <string> value;
     in property <bool> enabled: true;
+    in property <bool> focused: false;
     callback stepped(int);
 
     spacing: 0.5 * root.rem-size;
@@ -142,6 +143,8 @@ export component SettingsStepper inherits VerticalLayout {
     Rectangle {
         height: 3.5 * root.rem-size;
         border-radius: 1.75 * root.rem-size;
+        border-width: root.focused ? 1.5px : 0px;
+        border-color: Theme.accent;
         background: Theme.overlay;
         opacity: root.enabled ? 1 : 0.4;
 

@@ -178,7 +178,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                 active: root.is-movie;
                 open: root.open-group == "movie";
                 focused: root.focus-index == 1;
-                toggle => { root.open-group = root.open-group == "movie" ? "" : "movie"; }
+                toggle => { root.focus-index = -1; root.open-group = root.open-group == "movie" ? "" : "movie"; }
             }
             if root.open-group == "movie": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;
@@ -239,7 +239,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                 active: root.is-anime;
                 open: root.open-group == "anime";
                 focused: root.focus-index == (root.open-group == "movie" ? 6 : 2);
-                toggle => { root.open-group = root.open-group == "anime" ? "" : "anime"; }
+                toggle => { root.focus-index = -1; root.open-group = root.open-group == "anime" ? "" : "anime"; }
             }
             if root.open-group == "anime": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;

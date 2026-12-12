@@ -86,7 +86,7 @@ component SkipPill inherits Rectangle {
     }
 }
 
-export component PlayerSkipPanel inherits VerticalLayout {
+export component PlayerSkipPanel inherits FocusScope {
     in property <length> rem-size;
     in property <float> time;
     in property <string> skip-kind;
@@ -98,11 +98,20 @@ export component PlayerSkipPanel inherits VerticalLayout {
     callback pick-skip-kind(string);
     callback submit-skip(string, string, string);
     callback vote-skip(string, bool);
+    callback close();
 
-    padding: 1 * root.rem-size;
-    padding-bottom: 0.6 * root.rem-size;
-    spacing: 0.5 * root.rem-size;
-    alignment: start;
+    key-pressed(event) => {
+        if (event.text == Key.Escape) { root.close(); return accept; }
+        reject
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: 1 * root.rem-size;
+        padding-bottom: 0.6 * root.rem-size;
+        spacing: 0.5 * root.rem-size;
+        alignment: start;
 
     for row in root.skip-rows: HorizontalLayout {
         height: 2.6 * root.rem-size;
@@ -251,5 +260,6 @@ export component PlayerSkipPanel inherits VerticalLayout {
             primary: true;
             clicked => { root.submit-skip(root.skip-kind, root.skip-start, root.skip-end); }
         }
+    }
     }
 }

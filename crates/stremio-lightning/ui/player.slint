@@ -43,6 +43,7 @@ export component PlayerScreen inherits Rectangle {
     property <string> scale-state: PlayerUi.scale;
     property <float> subtitles-size-state: PlayerUi.subtitles-size;
     property <float> subtitles-offset-state: PlayerUi.subtitles-offset;
+    property <string> menu-state: PlayerUi.menu;
 
     property <bool> volume-shown: false;
     property <float> volume-shown-value: 100;
@@ -69,7 +70,6 @@ export component PlayerScreen inherits Rectangle {
         PlayerUi.menu = "";
         root.drawer-open = false;
         root.next-dismissed = true;
-        key-handler.focus-keys();
     }
 
     function show-indicator(text: string) {
@@ -132,6 +132,11 @@ export component PlayerScreen inherits Rectangle {
         root.next-dismissed = false;
         root.drag-time = -1;
         root.idle = 0;
+    }
+    changed menu-state => {
+        if (root.menu-state == "") {
+            key-handler.focus-keys();
+        }
     }
 
     screen := TouchArea {
@@ -233,7 +238,7 @@ export component PlayerScreen inherits Rectangle {
     }
     if !PlayerUi.pip && PlayerUi.menu != "": Rectangle {
         x: 0; y: 0; width: root.width; height: root.height - 7 * root.rem-size; background: transparent;
-        TouchArea { clicked => { root.close-menus(); } }
+        TouchArea { clicked => { PlayerUi.menu = ""; } }
     }
     if !PlayerUi.pip && PlayerUi.menu != "" && root.controls-visible: PlayerMenusPopup {
         x: root.width - self.width - 4 * root.rem-size; y: root.height - self.height - 7.5 * root.rem-size;
@@ -256,7 +261,8 @@ export component PlayerScreen inherits Rectangle {
         pick-skip-kind(k) => { PlayerUi.pick-skip-kind(k); }
         submit-skip(k, s, e) => { PlayerUi.submit-skip(k, s, e); }
         vote-skip(id, up) => { PlayerUi.vote-skip(id, up); }
-        close => { root.close-menus(); }
+        close => { PlayerUi.menu = ""; }
+        restore-focus => { key-handler.focus-keys(); }
     }
     if !PlayerUi.pip && root.drawer-open: PlayerSideDrawer {
         x: root.width - self.width; y: 0; height: root.height; rem-size: root.rem-size;
