@@ -158,7 +158,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         label: "Off";
         selected: root.preset == "off";
         focused: root.focus-index == 0;
-        clicked => { root.set-preset("off"); }
+        clicked => { root.focus-index = 0; root.set-preset("off"); }
     }
 
     Rectangle {
@@ -178,7 +178,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                 active: root.is-movie;
                 open: root.open-group == "movie";
                 focused: root.focus-index == 1;
-                toggle => { root.focus-index = -1; root.open-group = root.open-group == "movie" ? "" : "movie"; }
+                toggle => { root.focus-index = 1; root.open-group = root.open-group == "movie" ? "" : "movie"; }
             }
             if root.open-group == "movie": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;
@@ -192,7 +192,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "Chroma + detail";
                     selected: root.preset == "movie-light";
                     focused: root.focus-index == 2;
-                    clicked => { root.set-preset("movie-light"); }
+                    clicked => { root.focus-index = 2; root.set-preset("movie-light"); }
                 }
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
@@ -200,7 +200,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "Natural grain";
                     selected: root.preset == "movie-film";
                     focused: root.focus-index == 3;
-                    clicked => { root.set-preset("movie-film"); }
+                    clicked => { root.focus-index = 3; root.set-preset("movie-film"); }
                 }
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
@@ -208,7 +208,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "FSRCNNX 8";
                     selected: root.preset == "movie-fast";
                     focused: root.focus-index == 4;
-                    clicked => { root.set-preset("movie-fast"); }
+                    clicked => { root.focus-index = 4; root.set-preset("movie-fast"); }
                 }
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
@@ -216,7 +216,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "FSRCNNX 16";
                     selected: root.preset == "movie-hq";
                     focused: root.focus-index == 5;
-                    clicked => { root.set-preset("movie-hq"); }
+                    clicked => { root.focus-index = 5; root.set-preset("movie-hq"); }
                 }
             }
         }
@@ -239,7 +239,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                 active: root.is-anime;
                 open: root.open-group == "anime";
                 focused: root.focus-index == (root.open-group == "movie" ? 6 : 2);
-                toggle => { root.focus-index = -1; root.open-group = root.open-group == "anime" ? "" : "anime"; }
+                toggle => { root.focus-index = root.open-group == "movie" ? 6 : 2; root.open-group = root.open-group == "anime" ? "" : "anime"; }
             }
             if root.open-group == "anime": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;
@@ -253,7 +253,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "Anime4K M";
                     selected: root.preset == "anime-fast";
                     focused: root.focus-index == 3;
-                    clicked => { root.set-preset("anime-fast"); }
+                    clicked => { root.focus-index = 3; root.set-preset("anime-fast"); }
                 }
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
@@ -261,7 +261,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "Anime4K L";
                     selected: root.preset == "anime-balanced";
                     focused: root.focus-index == 4;
-                    clicked => { root.set-preset("anime-balanced"); }
+                    clicked => { root.focus-index = 4; root.set-preset("anime-balanced"); }
                 }
                 EnhanceChoiceRow {
                     rem-size: root.rem-size;
@@ -269,7 +269,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                     hint: "Anime4K VL";
                     selected: root.preset == "anime-hq";
                     focused: root.focus-index == 5;
-                    clicked => { root.set-preset("anime-hq"); }
+                    clicked => { root.focus-index = 5; root.set-preset("anime-hq"); }
                 }
             }
         }

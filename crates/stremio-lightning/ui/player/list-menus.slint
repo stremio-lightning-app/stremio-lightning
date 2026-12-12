@@ -5,7 +5,7 @@ import { PlayerOption, PlayerTrack } from "types.slint";
 export component AudioTrackList inherits Flickable {
     in property <length> rem-size;
     in property <[PlayerTrack]> audio-tracks;
-    in property <int> focus-index: -1;
+    in-out property <int> focus-index: -1;
     callback select-audio(string);
 
     changed focus-index => {
@@ -32,7 +32,7 @@ export component AudioTrackList inherits Flickable {
             secondary: track.title;
             selected: track.selected;
             focused: root.focus-index == idx;
-            clicked => { root.select-audio(track.id); }
+            clicked => { root.focus-index = idx; root.select-audio(track.id); }
         }
     }
 }
@@ -41,7 +41,7 @@ export component PlayerOptionsList inherits Flickable {
     in property <length> rem-size;
     in property <length> gap;
     in property <[PlayerOption]> options;
-    in property <int> focus-index: -1;
+    in-out property <int> focus-index: -1;
     callback choose-option(string);
 
     changed focus-index => {
@@ -64,7 +64,7 @@ export component PlayerOptionsList inherits Flickable {
             rem-size: root.rem-size;
             option: option;
             focused: root.focus-index == idx;
-            clicked => { root.choose-option(option.action); }
+            clicked => { root.focus-index = idx; root.choose-option(option.action); }
         }
     }
 }

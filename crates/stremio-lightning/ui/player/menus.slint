@@ -34,6 +34,8 @@ export component PlayerMenusPopup inherits Rectangle {
     property <int> activate-trigger: 0;
     property <int> step-trigger: 0;
     property <int> step-delta: 0;
+    property <int> sub-col-jump-trigger: 0;
+    property <int> sub-col-jump-dir: 0;
     property <[float]> speed-rates: [0.5, 1, 1.25, 1.5, 1.75, 2, 4];
     property <int> sub-base: 1 + root.subtitle-languages.length + root.subtitle-variants.length;
     property <int> nav-count: root.menu == "speed" ? root.speed-rates.length
@@ -68,7 +70,6 @@ export component PlayerMenusPopup inherits Rectangle {
         root.focus-index = -1;
         if (root.menu == "enhance") { root.sync-enhance-group(); }
         if (root.menu != "" && root.menu != "skip") { menu-keys.focus(); }
-        else if (root.menu == "skip") { root.restore-focus(); }
     }
 
     callback set-speed(float);
@@ -84,7 +85,6 @@ export component PlayerMenusPopup inherits Rectangle {
     callback vote-skip(string, bool);
     callback set-enhance-preset(string);
     callback close();
-    callback restore-focus();
 
     property <length> menu-padding: 1 * root.rem-size;
     property <length> menu-gap: 0.25 * root.rem-size;
@@ -124,16 +124,37 @@ export component PlayerMenusPopup inherits Rectangle {
         height: 0;
         key-pressed(event) => {
             if (event.text == Key.Escape) { root.close(); return accept; }
-            if (root.menu == "subtitles" && root.focus-index >= root.sub-base) {
-                if (event.text == Key.RightArrow) { root.step-delta = 1; root.step-trigger += 1; return accept; }
-                if (event.text == Key.LeftArrow) { root.step-delta = -1; root.step-trigger += 1; return accept; }
+            if (root.menu == "subtitles") {
+                if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                    root.sub-col-jump-dir = -1;
+                    root.sub-col-jump-trigger += 1;
+                    return accept;
+                }
+                if (event.text == Key.Tab && !event.modifiers.shift) {
+                    root.sub-col-jump-dir = 1;
+                    root.sub-col-jump-trigger += 1;
+                    return accept;
+                }
+                if (event.text == Key.RightArrow) {
+                    if (root.focus-index >= root.sub-base) { root.step-delta = 1; root.step-trigger += 1; }
+                    else { root.sub-col-jump-dir = 1; root.sub-col-jump-trigger += 1; }
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow) {
+                    if (root.focus-index >= root.sub-base) { root.step-delta = -1; root.step-trigger += 1; }
+                    else if (root.focus-index > root.subtitle-languages.length) {
+                        root.sub-col-jump-dir = -1;
+                        root.sub-col-jump-trigger += 1;
+                    }
+                    return accept;
+                }
             }
-            if (event.text == Key.DownArrow || event.text == Key.Tab || (root.menu == "speed" && event.text == Key.RightArrow)) {
-                root.step-focus(1);
+            if (event.text == Key.UpArrow || event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift) || (root.menu == "speed" && event.text == Key.LeftArrow)) {
+                root.step-focus(-1);
                 return accept;
             }
-            if (event.text == Key.UpArrow || event.text == Key.Backtab || (root.menu == "speed" && event.text == Key.LeftArrow)) {
-                root.step-focus(-1);
+            if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift) || (root.menu == "speed" && event.text == Key.RightArrow)) {
+                root.step-focus(1);
                 return accept;
             }
             if (event.text == Key.Return || event.text == " ") {
@@ -157,7 +178,7 @@ export component PlayerMenusPopup inherits Rectangle {
             rem-size: root.rem-size;
             speed: root.speed;
             rates: root.speed-rates;
-            focus-index: root.focus-index;
+            focus-index <=> root.focus-index;
             set-speed(v) => { root.set-speed(v); }
         }
 
@@ -196,7 +217,7 @@ export component PlayerMenusPopup inherits Rectangle {
                 height: root.menu-list-height;
                 rem-size: root.rem-size;
                 audio-tracks: root.audio-tracks;
-                focus-index: root.focus-index;
+                focus-index <=> root.focus-index;
                 select-audio(id) => { root.select-audio(id); }
             }
         }
@@ -211,10 +232,12 @@ export component PlayerMenusPopup inherits Rectangle {
             subtitles-offset: root.subtitles-offset;
             subtitles-size: root.subtitles-size;
             subtitles-position: root.subtitles-position;
-            focus-index: root.focus-index;
+            focus-index <=> root.focus-index;
             activate-trigger: root.activate-trigger;
             step-trigger: root.step-trigger;
             step-delta: root.step-delta;
+            col-jump-trigger: root.sub-col-jump-trigger;
+            col-jump-dir: root.sub-col-jump-dir;
             choose-language(language) => { root.choose-language(language); }
             choose-subtitles(id) => { root.choose-subtitles(id); }
             step-subtitles-offset(delta) => { root.step-subtitles-offset(delta); }
@@ -231,7 +254,7 @@ export component PlayerMenusPopup inherits Rectangle {
                 rem-size: root.rem-size;
                 gap: root.menu-gap;
                 options: root.options;
-                focus-index: root.focus-index;
+                focus-index <=> root.focus-index;
                 choose-option(a) => { root.choose-option(a); }
             }
         }

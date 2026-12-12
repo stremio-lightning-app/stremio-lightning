@@ -6,7 +6,7 @@ export component PlayerSpeedMenu inherits VerticalLayout {
     in property <length> rem-size;
     in property <float> speed;
     in property <[float]> rates: [0.5, 1, 1.25, 1.5, 1.75, 2, 4];
-    in property <int> focus-index: -1;
+    in-out property <int> focus-index: -1;
     callback set-speed(float);
 
     padding: 1 * root.rem-size;
@@ -67,7 +67,7 @@ export component PlayerSpeedMenu inherits VerticalLayout {
                 }
                 rate-touch := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { root.set-speed(rate); }
+                    clicked => { root.focus-index = idx; root.set-speed(rate); }
                 }
             }
         }
