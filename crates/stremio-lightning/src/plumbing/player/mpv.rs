@@ -112,6 +112,14 @@ impl MpvSession {
         let _ = desired.volume.map(|v| self.set_prop("volume", v));
         let _ = desired.muted.map(|m| self.set_prop("mute", m));
         let _ = desired.speed.map(|s| self.set_prop("speed", s));
+        if let Some(shaders) = desired.glsl_shaders.as_deref() {
+            super::mpv_config::apply_shaders(&self.mpv, shaders);
+        }
+    }
+
+    pub(crate) fn apply_video_enhance(&self, glsl_shaders: &str) -> Result<(), String> {
+        super::mpv_config::apply_shaders(&self.mpv, glsl_shaders);
+        Ok(())
     }
 
     pub(crate) fn apply_scale(&self, scale: VideoScale) {
