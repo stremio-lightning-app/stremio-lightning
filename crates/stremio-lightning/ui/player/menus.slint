@@ -137,7 +137,10 @@ export component PlayerMenusPopup inherits Rectangle {
                 }
                 if (event.text == Key.RightArrow) {
                     if (root.focus-index >= root.sub-base) { root.step-delta = 1; root.step-trigger += 1; }
-                    else { root.sub-col-jump-dir = 1; root.sub-col-jump-trigger += 1; }
+                    else if (root.focus-index <= root.subtitle-languages.length || root.subtitles-enabled) {
+                        root.sub-col-jump-dir = 1;
+                        root.sub-col-jump-trigger += 1;
+                    }
                     return accept;
                 }
                 if (event.text == Key.LeftArrow) {

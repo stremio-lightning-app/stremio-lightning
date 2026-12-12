@@ -18,6 +18,10 @@ export component SkipField inherits Rectangle {
     border-width: (input.has-focus || root.focused) ? 1.5px : 1px;
     border-color: input.has-focus ? Theme.accent-green : root.focused ? Theme.accent : transparent;
 
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
     input := TextInput {
         x: 0.9 * root.rem-size;
         width: parent.width - 1.8 * root.rem-size;

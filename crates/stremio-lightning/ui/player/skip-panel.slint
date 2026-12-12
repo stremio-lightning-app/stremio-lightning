@@ -23,6 +23,11 @@ export component PlayerSkipPanel inherits FocusScope {
     property <bool> in-text: start-field.input-focused || end-field.input-focused;
 
     init => { self.focus(); }
+    changed chips-base => {
+        if (start-field.input-focused) { root.focus-index = root.chips-base + 3; }
+        else if (end-field.input-focused) { root.focus-index = root.chips-base + 5; }
+        else if (root.focus-index >= root.nav-count) { root.focus-index = -1; }
+    }
 
     function move-focus(target: int) {
         root.focus-index = target;

@@ -6,11 +6,34 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use i_slint_core::items::PointerEventButton;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use stremio_lightning::{LanguageOption, MainWindow, PlayerTrack, PlayerUi};
 
 use crate::support::ui_driver;
+
+fn click_label(window: &MainWindow, label: &str) {
+    let handle = ui_driver::find(window, label).expect(label);
+    let pos = handle.absolute_position();
+    let size = handle.size();
+    let center = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position: center });
+    ui_driver::pump(Duration::from_millis(20));
+    window.window().dispatch_event(WindowEvent::PointerPressed {
+        position: center,
+        button: PointerEventButton::Left,
+    });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: center,
+            button: PointerEventButton::Left,
+        });
+    ui_driver::pump(Duration::from_millis(40));
+}
 
 fn temp_dir(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!(
@@ -86,7 +109,7 @@ fn speed_shift_tab_and_mouse_click_keep_keyboard_position() {
     assert!((*speed.borrow() - 1.0).abs() < 0.01);
 
     // Click 2x chip directly, then Down moves focus to 4x (not back to 0.5x).
-    ui_driver::click(window, "2x").expect("click 2x chip");
+    click_label(window, "2x");
     assert!((*speed.borrow() - 2.0).abs() < 0.01);
     tap(window, Key::DownArrow.into());
     tap(window, Key::Return.into());
