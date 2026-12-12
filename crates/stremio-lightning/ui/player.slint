@@ -69,6 +69,7 @@ export component PlayerScreen inherits Rectangle {
         PlayerUi.menu = "";
         root.drawer-open = false;
         root.next-dismissed = true;
+        key-handler.focus-keys();
     }
 
     function show-indicator(text: string) {
@@ -232,7 +233,7 @@ export component PlayerScreen inherits Rectangle {
     }
     if !PlayerUi.pip && PlayerUi.menu != "": Rectangle {
         x: 0; y: 0; width: root.width; height: root.height - 7 * root.rem-size; background: transparent;
-        TouchArea { clicked => { PlayerUi.menu = ""; } }
+        TouchArea { clicked => { root.close-menus(); } }
     }
     if !PlayerUi.pip && PlayerUi.menu != "" && root.controls-visible: PlayerMenusPopup {
         x: root.width - self.width - 4 * root.rem-size; y: root.height - self.height - 7.5 * root.rem-size;
@@ -255,7 +256,7 @@ export component PlayerScreen inherits Rectangle {
         pick-skip-kind(k) => { PlayerUi.pick-skip-kind(k); }
         submit-skip(k, s, e) => { PlayerUi.submit-skip(k, s, e); }
         vote-skip(id, up) => { PlayerUi.vote-skip(id, up); }
-        close => { PlayerUi.menu = ""; keys.focus(); }
+        close => { root.close-menus(); }
     }
     if !PlayerUi.pip && root.drawer-open: PlayerSideDrawer {
         x: root.width - self.width; y: 0; height: root.height; rem-size: root.rem-size;

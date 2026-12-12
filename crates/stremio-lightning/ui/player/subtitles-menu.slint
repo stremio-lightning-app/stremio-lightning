@@ -13,12 +13,22 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
     in property <float> subtitles-offset;
     in property <float> subtitles-size;
     in property <float> subtitles-position;
+    in property <int> focus-index: -1;
 
     callback choose-language(string);
     callback choose-subtitles(string);
     callback step-subtitles-offset(int);
     callback step-subtitles-size(int);
     callback step-subtitles-position(int);
+
+    public function activate-focused() {
+        if (root.focus-index == 0) { root.choose-language(""); }
+        else if (root.focus-index <= root.subtitle-languages.length) {
+            root.choose-language(root.subtitle-languages[root.focus-index - 1].code);
+        } else {
+            root.choose-subtitles(root.subtitle-variants[root.focus-index - 1 - root.subtitle-languages.length].id);
+        }
+    }
 
     alignment: start;
 
@@ -43,12 +53,14 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
                     rem-size: root.rem-size;
                     label: "OFF";
                     selected: root.subtitle-language == "";
+                    focused: root.focus-index == 0;
                     clicked => { root.choose-language(""); }
                 }
-                for language in root.subtitle-languages: LanguageRow {
+                for language[idx] in root.subtitle-languages: LanguageRow {
                     rem-size: root.rem-size;
                     label: language.label;
                     selected: language.selected;
+                    focused: root.focus-index == idx + 1;
                     clicked => { root.choose-language(language.code); }
                 }
             }
@@ -77,7 +89,7 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
                     primary: track.title;
                     secondary: track.origin != "" ? track.origin : (track.external ? "External" : "Embedded");
                     selected: track.selected;
-                    focused: root.focus-index == idx;
+                    focused: root.focus-index == idx + 1 + root.subtitle-languages.length;
                     clicked => { root.choose-subtitles(track.id); }
                 }
             }

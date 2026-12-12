@@ -33,7 +33,7 @@ export component PlayerMenusPopup inherits Rectangle {
     property <[float]> speed-rates: [0.5, 1, 1.25, 1.5, 1.75, 2, 4];
     property <int> nav-count: root.menu == "speed" ? root.speed-rates.length
         : root.menu == "audio" ? root.audio-tracks.length
-        : root.menu == "subtitles" ? root.subtitle-variants.length
+        : root.menu == "subtitles" ? 1 + root.subtitle-languages.length + root.subtitle-variants.length
         : root.menu == "options" ? root.options.length
         : root.menu == "enhance" ? (root.enhance-group == "movie" ? 7 : root.enhance-group == "anime" ? 6 : 3)
         : 0;
@@ -51,7 +51,7 @@ export component PlayerMenusPopup inherits Rectangle {
         if (root.focus-index < 0 || root.focus-index >= root.nav-count) { return; }
         if (root.menu == "speed") { root.set-speed(root.speed-rates[root.focus-index]); }
         else if (root.menu == "audio") { root.select-audio(root.audio-tracks[root.focus-index].id); }
-        else if (root.menu == "subtitles") { root.choose-subtitles(root.subtitle-variants[root.focus-index].id); }
+        else if (root.menu == "subtitles") { subtitles-menu.activate-focused(); }
         else if (root.menu == "options") { root.choose-option(root.options[root.focus-index].action); }
         else if (root.menu == "enhance") { enhance-menu.activate-focused(); }
     }
@@ -255,7 +255,7 @@ export component PlayerMenusPopup inherits Rectangle {
             }
         }
 
-        if root.menu == "subtitles": PlayerSubtitlesMenu {
+        if root.menu == "subtitles": subtitles-menu := PlayerSubtitlesMenu {
             rem-size: root.rem-size;
             list-height: root.menu-list-height;
             subtitle-languages: root.subtitle-languages;
