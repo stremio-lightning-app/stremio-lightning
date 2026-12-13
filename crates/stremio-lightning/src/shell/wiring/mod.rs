@@ -12,6 +12,7 @@ mod logs_about;
 mod mods;
 mod player;
 mod player_enhance;
+mod player_options;
 mod player_pip;
 mod player_skip;
 mod player_skip_panel;
@@ -122,6 +123,7 @@ pub(crate) struct Wiring {
     pub(crate) discord: Arc<crate::plumbing::discord::DiscordService>,
     pub(crate) gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
     pub(crate) pip: crate::shell::pip::PipController,
+    pub(crate) focus_playback: crate::shell::focus_playback::FocusPlayback,
     pub(crate) startup_prefer_x11_for_pip: bool,
 }
 
@@ -134,6 +136,7 @@ impl Wiring {
         handle: tokio::runtime::Handle,
         gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
         pip: crate::shell::pip::PipController,
+        focus_playback: crate::shell::focus_playback::FocusPlayback,
     ) -> Self {
         let startup_prefer_x11_for_pip = app.local_extras().pip.prefer_x11_for_pip;
         Self {
@@ -159,6 +162,7 @@ impl Wiring {
             discord: Arc::new(crate::plumbing::discord::DiscordService::spawn()),
             gamepad,
             pip,
+            focus_playback,
             startup_prefer_x11_for_pip,
         }
     }

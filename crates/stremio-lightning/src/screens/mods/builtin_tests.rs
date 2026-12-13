@@ -41,6 +41,7 @@ fn builtin_cards_switches_fields_and_submitter_behave_purely() {
             false
         )
     );
+    assert!(c[1].description.contains("resume on return"));
     assert_eq!(
         catalogue::byline(&c[0]),
         format!("v{}", env!("CARGO_PKG_VERSION"))

@@ -158,6 +158,14 @@ impl VideoPlayer {
         }
     }
 
+    pub(crate) fn is_paused(&self) -> bool {
+        let host = self.state.borrow();
+        host.session
+            .as_ref()
+            .and_then(|s| s.is_paused())
+            .unwrap_or_else(|| host.status.paused.unwrap_or(true))
+    }
+
     pub(crate) fn set_paused(&self, paused: bool) -> Result<(), String> {
         self.with_session(|s| s.set_prop("pause", paused))
     }
