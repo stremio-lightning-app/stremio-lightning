@@ -60,6 +60,11 @@ impl Wiring {
             mods::catalogue::Kind::Plugin if filename == "builtin:video-enhancer" => {
                 self.apply_video_enhancer(!enabled);
             }
+            mods::catalogue::Kind::Plugin if filename == "builtin:pause-on-lost-focus" => {
+                if !enabled {
+                    self.focus_playback.clear_focus_pause();
+                }
+            }
             mods::catalogue::Kind::Plugin => {}
             mods::catalogue::Kind::Theme => self.apply_themes(),
         }

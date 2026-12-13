@@ -27,7 +27,6 @@ fn focus_gained_resumes_when_paused_by_focus_and_syncs_account() {
         }
     );
 
-    // Subsequent focus gain without another focus-pause does not resume again.
     let effects_again = state.on_focus_change(true, false, true, false, true, true);
     assert_eq!(
         effects_again,
@@ -97,7 +96,6 @@ fn pip_active_prevents_focus_pause_and_auto_resume() {
         FocusEffects::default()
     );
 
-    // Even if paused by focus before PiP, regaining focus while PiP is active does not resume.
     state.on_focus_change(false, true, true, false, true, false);
     let gained = state.on_focus_change(true, false, true, true, true, true);
     assert_eq!(
@@ -133,7 +131,6 @@ fn disabled_plugin_or_stopped_player_does_not_auto_resume() {
 
 #[test]
 fn minimize_pause_never_auto_resumes_regardless_of_event_order() {
-    // Order A: Focused(false) -> Resized(minimized) -> Focused(true)
     let mut state_a = FocusPlaybackState::default();
     assert_eq!(
         state_a.on_focus_change(false, true, true, false, true, false),
@@ -151,7 +148,6 @@ fn minimize_pause_never_auto_resumes_regardless_of_event_order() {
         }
     );
 
-    // Order B: Resized(minimized) -> Focused(false) -> Focused(true)
     let mut state_b = FocusPlaybackState::default();
     state_b.on_minimize_pause();
     assert_eq!(
@@ -166,12 +162,58 @@ fn minimize_pause_never_auto_resumes_regardless_of_event_order() {
         }
     );
 
-    // After restoring focus, a subsequent normal focus loss can pause and resume again.
     assert_eq!(
         state_b.on_focus_change(false, true, true, false, true, false),
         FocusEffects {
             sync_account: false,
             set_paused: Some(true),
+        }
+    );
+}
+
+#[test]
+fn repeated_focus_events_preserve_pending_resume_without_double_firing() {
+    let mut state = FocusPlaybackState::default();
+    assert_eq!(
+        state.on_focus_change(false, true, true, false, true, false),
+        FocusEffects {
+            sync_account: false,
+            set_paused: Some(true),
+        }
+    );
+    assert_eq!(
+        state.on_focus_change(false, false, true, false, true, true),
+        FocusEffects::default()
+    );
+    assert_eq!(
+        state.on_focus_change(true, false, true, false, true, true),
+        FocusEffects {
+            sync_account: true,
+            set_paused: Some(false),
+        }
+    );
+    assert_eq!(
+        state.on_focus_change(true, true, true, false, true, false),
+        FocusEffects::default()
+    );
+}
+
+#[test]
+fn minimize_while_already_unfocused_cancels_pending_focus_resume() {
+    let mut state = FocusPlaybackState::default();
+    assert_eq!(
+        state.on_focus_change(false, true, true, false, true, false),
+        FocusEffects {
+            sync_account: false,
+            set_paused: Some(true),
+        }
+    );
+    state.on_minimize_pause();
+    assert_eq!(
+        state.on_focus_change(true, false, true, false, true, true),
+        FocusEffects {
+            sync_account: true,
+            set_paused: None,
         }
     );
 }

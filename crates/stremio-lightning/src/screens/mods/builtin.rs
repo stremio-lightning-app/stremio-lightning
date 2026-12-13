@@ -151,7 +151,7 @@ Builtin {
     id: "builtin:pause-on-lost-focus",
     name: "Pause on losing focus",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Pause video playback when the app window loses focus.",
+    description: "Pause video playback when the app window loses focus and resume on return.",
     switch: Switch::PauseOnLostFocus,
     needs_gpu: false,
     fields: &[],

@@ -36,6 +36,7 @@ impl FocusPlaybackState {
                         set_paused: Some(true),
                     }
                 } else {
+                    self.paused_by_focus = false;
                     FocusEffects::default()
                 }
             }
