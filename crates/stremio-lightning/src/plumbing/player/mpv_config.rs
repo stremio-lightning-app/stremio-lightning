@@ -127,6 +127,39 @@ pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
     }
 }
 
+/// Playback state restored on `FileLoaded` after rebuilding an `MpvSession` in place.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct StreamRestore {
+    pub(crate) paused: bool,
+    pub(crate) audio_id: Option<String>,
+    pub(crate) sub_id: Option<String>,
+    pub(crate) external_sub: Option<(String, String, String)>,
+    pub(crate) sub_scale: Option<f64>,
+    pub(crate) sub_delay: Option<f64>,
+    pub(crate) sub_pos: Option<f64>,
+}
+
+pub(super) fn apply_restore(mpv: &Mpv, restore: StreamRestore) {
+    let _ = mpv.set_property("pause", restore.paused);
+    if let Some(aid) = restore.audio_id.as_deref() {
+        let _ = mpv.set_property("aid", aid);
+    }
+    if let Some((url, title, lang)) = restore.external_sub.as_ref() {
+        let _ = mpv.command("sub-add", &[url, "select", title, lang]);
+    } else if let Some(sid) = restore.sub_id.as_deref() {
+        let _ = mpv.set_property("sid", sid);
+    }
+    if let Some(scale) = restore.sub_scale {
+        let _ = mpv.set_property("sub-scale", scale);
+    }
+    if let Some(delay) = restore.sub_delay {
+        let _ = mpv.set_property("sub-delay", delay);
+    }
+    if let Some(pos) = restore.sub_pos {
+        let _ = mpv.set_property("sub-pos", pos);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DEFAULT_INIT_PROPERTIES, fbo_format_for_shaders, shader_property_updates};

@@ -17,6 +17,7 @@ pub(crate) struct MpvSession {
     mpv: Mpv,
     gl: Gl,
     pending_resume: Option<f64>,
+    pending_restore: super::StreamRestore,
 }
 
 impl MpvSession {
@@ -57,6 +58,7 @@ impl MpvSession {
             mpv,
             gl: Gl::new(lookup),
             pending_resume: None,
+            pending_restore: super::StreamRestore::default(),
         })
     }
 
@@ -69,6 +71,15 @@ impl MpvSession {
     }
 
     pub(crate) fn load_stream(&mut self, url: &str, resume_at: f64) -> Result<(), String> {
+        self.load_stream_restoring(url, resume_at, super::StreamRestore::default())
+    }
+
+    pub(crate) fn load_stream_restoring(
+        &mut self,
+        url: &str,
+        resume_at: f64,
+        restore: super::StreamRestore,
+    ) -> Result<(), String> {
         let start = if resume_at > 0.0 {
             format!("{resume_at:.3}")
         } else {
@@ -76,10 +87,11 @@ impl MpvSession {
         };
         let _ = self.mpv.set_property("start", start.as_str());
         self.pending_resume = (resume_at > 0.0).then_some(resume_at);
+        self.pending_restore = restore;
         self.mpv
             .command("loadfile", &[url, "replace"])
             .map_err(describe)?;
-        let _ = self.mpv.set_property("pause", false);
+        let _ = self.mpv.set_property("pause", self.pending_restore.paused);
         Ok(())
     }
 
@@ -241,7 +253,8 @@ impl MpvSession {
                         let seconds = format!("{at:.3}");
                         let _ = self.mpv.command("seek", &[&seconds, "absolute+exact"]);
                     }
-                    let _ = self.mpv.set_property("pause", false);
+                    let restore = std::mem::take(&mut self.pending_restore);
+                    super::mpv_config::apply_restore(&self.mpv, restore);
                 }
                 Event::LogMessage {
                     prefix,

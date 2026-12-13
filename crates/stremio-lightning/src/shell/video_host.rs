@@ -125,6 +125,9 @@ impl VideoPlayer {
         };
         host.teardown_requested = false;
         host.pending_play = None;
+        host.pending_reload = None;
+        host.last_external_sub = None;
+        host.active_url = Some(url.to_owned());
         if !self.events.running() {
             self.events.restart();
         }
@@ -142,6 +145,10 @@ impl VideoPlayer {
     pub(crate) fn stop(&self) {
         let mut host = self.state.borrow_mut();
         host.pending_play = None;
+        host.pending_reload = None;
+        host.active_url = None;
+        host.last_external_sub = None;
+        host.shaders_applied = false;
         host.showing = false;
         self.events.stop();
         let needs_teardown = host.session.as_ref().is_some_and(|s| {
@@ -167,6 +174,9 @@ impl VideoPlayer {
     }
 
     pub(crate) fn set_paused(&self, paused: bool) -> Result<(), String> {
+        if let Some(reload) = self.state.borrow_mut().pending_reload.as_mut() {
+            reload.restore.paused = paused;
+        }
         self.with_session(|s| s.set_prop("pause", paused))
     }
     pub(crate) fn seek(&self, time: f64) -> Result<(), String> {
@@ -189,6 +199,8 @@ impl VideoPlayer {
         self.with_session(|s| s.set_prop("sid", id.unwrap_or("no")))
     }
     pub(crate) fn add_subtitles(&self, url: &str, title: &str, lang: &str) -> Result<(), String> {
+        self.state.borrow_mut().last_external_sub =
+            Some((url.to_owned(), title.to_owned(), lang.to_owned()));
         self.with_session(|s| s.add_subtitles(url, title, lang))
     }
     pub(crate) fn set_subtitles_scale(&self, v: f64) -> Result<(), String> {
@@ -210,13 +222,35 @@ impl VideoPlayer {
         )
     }
     pub(crate) fn set_video_enhance(&self, shaders: String) {
-        let pre = shaders.clone();
-        let _ = self.set_preinit(
-            move |d| {
-                d.glsl_shaders = Some(pre);
-            },
-            move |s| s.apply_video_enhance(&shaders),
-        );
+        let mut host = self.state.borrow_mut();
+        host.desired.glsl_shaders = Some(shaders.clone());
+        if !shaders.is_empty() {
+            host.pending_reload = None;
+            if let Some(session) = host.session.as_ref() {
+                host.shaders_applied = true;
+                let _ = session.apply_video_enhance(&shaders);
+            }
+            return;
+        }
+        if super::video_host_state::should_rebuild_session_on_shader_change(
+            host.software_gl,
+            host.shaders_applied,
+            &shaders,
+            host.session.is_some(),
+            host.active_url.is_some(),
+        ) {
+            if let Some(reload) = host.snapshot_reload() {
+                host.pending_reload = Some(reload);
+                drop(host);
+                if let Some(w) = self.weak.upgrade() {
+                    w.window().request_redraw();
+                }
+                return;
+            }
+        }
+        if let Some(session) = host.session.as_ref() {
+            let _ = session.apply_video_enhance(&shaders);
+        }
     }
 
     pub(crate) fn apply_settings(&self, settings: &PlayerConfig) {

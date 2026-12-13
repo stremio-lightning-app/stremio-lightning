@@ -9,6 +9,7 @@ mod mpv_config;
 
 pub(crate) use gl::is_software_gl_renderer;
 pub(crate) use mpv::MpvSession;
+pub(crate) use mpv_config::StreamRestore;
 
 #[derive(Clone)]
 pub(crate) struct DesiredSettings {
