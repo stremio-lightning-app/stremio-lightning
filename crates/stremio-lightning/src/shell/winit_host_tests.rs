@@ -21,3 +21,32 @@ fn winit_accepts_the_logo() {
     let icon = icon();
     assert!(icon.is_ok(), "winit rejected the logo: {:?}", icon.err());
 }
+
+#[test]
+fn minimize_triggered_detects_x11_macos_and_windows_paths() {
+    use winit::dpi::PhysicalSize;
+
+    // Windows: 0x0 resize on minimize.
+    assert!(minimize_triggered(
+        &WindowEvent::Resized(PhysicalSize::new(0, 0)),
+        false
+    ));
+    assert!(!minimize_triggered(
+        &WindowEvent::Resized(PhysicalSize::new(1280, 720)),
+        false
+    ));
+    assert!(minimize_triggered(
+        &WindowEvent::Resized(PhysicalSize::new(1280, 720)),
+        true
+    ));
+
+    // Linux X11 (Openbox etc.): Focused(false) while _NET_WM_STATE_HIDDEN is set.
+    assert!(minimize_triggered(&WindowEvent::Focused(false), true));
+    assert!(!minimize_triggered(&WindowEvent::Focused(false), false));
+    assert!(!minimize_triggered(&WindowEvent::Focused(true), true));
+
+    // macOS / X11 VisibilityNotify: Occluded(true) while minimized, but not when merely covered.
+    assert!(minimize_triggered(&WindowEvent::Occluded(true), true));
+    assert!(!minimize_triggered(&WindowEvent::Occluded(true), false));
+    assert!(!minimize_triggered(&WindowEvent::Occluded(false), true));
+}

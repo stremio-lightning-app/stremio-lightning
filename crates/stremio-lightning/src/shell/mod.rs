@@ -27,6 +27,7 @@ mod video_host_state;
 pub(crate) mod view;
 pub(crate) mod windows_frame;
 pub(crate) mod winit_host;
+mod winit_wheel;
 pub(crate) mod wiring;
 
 static NEXT_SHELL_ID: AtomicU64 = AtomicU64::new(1);
