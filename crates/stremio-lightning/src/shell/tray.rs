@@ -11,6 +11,7 @@ use winit::window::{Window, WindowLevel};
 
 use crate::app::App;
 use crate::plumbing::tray::{TrayCommand, TrayHandle};
+use crate::shell::focus_playback::FocusPlayback;
 use crate::shell::video_host::VideoPlayer;
 use crate::MainWindow;
 
@@ -19,6 +20,7 @@ struct TrayState {
     visible: bool,
     always_on_top: bool,
     app: Arc<App>,
+    focus_playback: FocusPlayback,
 }
 
 thread_local! {
@@ -41,13 +43,19 @@ pub(crate) fn clear_for_restart() {
     ACTIVE_TRAY.with(|slot| *slot.borrow_mut() = None);
 }
 
-pub(crate) fn install(window: &MainWindow, app: Arc<App>, video: VideoPlayer) {
+pub(crate) fn install(
+    window: &MainWindow,
+    app: Arc<App>,
+    video: VideoPlayer,
+    focus_playback: FocusPlayback,
+) {
     let tray_ready = Arc::new(AtomicBool::new(false));
 
     {
         let weak = window.as_weak();
         let app_c = app.clone();
         let video_c = video.clone();
+        let focus_c = focus_playback.clone();
         let ready_c = tray_ready.clone();
         window.window().on_close_requested(move || {
             let settings = app_c.settings().view();
@@ -57,6 +65,7 @@ pub(crate) fn install(window: &MainWindow, app: Arc<App>, video: VideoPlayer) {
                 return CloseRequestResponse::HideWindow;
             }
             if weak.upgrade().is_some_and(|w| w.get_playing()) && settings.pause_on_minimize {
+                focus_c.on_minimize_pause();
                 let _ = video_c.set_paused(true);
             }
             if let Some(st) = ACTIVE_TRAY.with(|slot| slot.borrow().clone()) {
@@ -97,6 +106,7 @@ pub(crate) fn install(window: &MainWindow, app: Arc<App>, video: VideoPlayer) {
                     visible: true,
                     always_on_top: false,
                     app,
+                    focus_playback,
                 }));
                 ACTIVE_TRAY.with(|slot| *slot.borrow_mut() = Some(state));
                 ready_init.store(true, Ordering::Relaxed);
@@ -115,6 +125,7 @@ fn handle_command(window: &MainWindow, state: &RefCell<TrayState>, cmd: TrayComm
             if state.borrow().visible {
                 let pause_on_min = state.borrow().app.settings().view().pause_on_minimize;
                 if window.get_playing() && pause_on_min {
+                    state.borrow().focus_playback.on_minimize_pause();
                     let p = window.global::<crate::PlayerUi>();
                     if !p.get_paused() {
                         p.invoke_play_pause();

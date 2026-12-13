@@ -13,6 +13,9 @@ impl Wiring {
         if let Some(hint) = self.pip.toggle(&window, &self.app) {
             self.say(&hint);
         }
+        if self.pip.is_active() {
+            self.focus_playback.clear_focus_pause();
+        }
     }
 
     pub(crate) fn player_exit_pip(&self) {

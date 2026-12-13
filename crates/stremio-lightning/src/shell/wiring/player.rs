@@ -4,7 +4,7 @@ use slint::ComponentHandle;
 use stremio_core::types::player::VideoScale;
 
 use super::Wiring;
-use crate::plumbing::{clipboard, links, logs};
+use crate::plumbing::logs;
 use crate::screens::player::{self, should_open};
 use crate::PlayerUi;
 
@@ -92,6 +92,9 @@ impl Wiring {
         self.update_discord_playback(&status);
 
         if status.paused.is_some() && status.paused != was_paused {
+            if status.paused == Some(false) {
+                self.focus_playback.clear_focus_pause();
+            }
             player::paused_changed(self.app.runtime(), status.paused.unwrap_or(false));
         }
         if status.ended {
@@ -116,6 +119,7 @@ impl Wiring {
     }
 
     pub(super) fn player_back(&self) {
+        self.focus_playback.clear_focus_pause();
         self.player_exit_pip();
         *self.browsed_language.lock().unwrap() = String::new();
         self.video.stop();
@@ -191,40 +195,11 @@ impl Wiring {
         }
     }
 
-    pub(super) fn player_choose_option(&self, action: String) {
-        let Ok(model) = self.app.runtime().model() else {
-            return;
-        };
-        let target = match action.as_str() {
-            "copy-stream" => player::stream_link(&model.player),
-            "copy-magnet" => player::magnet_link(&model.player),
-            "download" => player::download_link(&model.player),
-            "download-subtitles" => {
-                let view = self.app.player().view();
-                view.subtitles.first().map(|s| s.url.clone())
-            }
-            _ => None,
-        };
-        drop(model);
-        match action.as_str() {
-            "download" | "download-subtitles" => match target {
-                Some(url) => links::open(&url),
-                None => self.say("Nothing to open"),
-            },
-            _ => match target {
-                Some(url) => {
-                    let msg = clipboard::copy(&url).map_or_else(|e| e, |()| "Copied".to_owned());
-                    self.say(&msg);
-                }
-                None => self.say("Nothing to copy"),
-            },
-        }
-    }
-
     /// Event-driven replacement for the old 200ms `player_sync` polling timer.
     pub(crate) fn sync_player_stream(&self) {
         let data = self.app.player().view();
         if !data.open {
+            self.focus_playback.clear_focus_pause();
             self.player_exit_pip();
             self.video.show(false);
             self.clear_discord();
@@ -238,6 +213,7 @@ impl Wiring {
         ) {
             return;
         }
+        self.focus_playback.clear_focus_pause();
         let upgraded = self.window.upgrade();
         self.clear_skip_if_needed(upgraded.as_ref());
         let Some(url) = data.url.clone() else {

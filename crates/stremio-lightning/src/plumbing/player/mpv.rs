@@ -183,6 +183,10 @@ impl MpvSession {
         tracks
     }
 
+    pub fn is_paused(&self) -> Option<bool> {
+        self.flag("pause")
+    }
+
     fn read_status(&self) -> Status {
         Status {
             loaded: false,
