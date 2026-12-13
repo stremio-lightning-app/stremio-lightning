@@ -7,6 +7,18 @@ use libmpv2::Mpv;
 use super::PlayerConfig;
 use crate::plumbing::logs::{Level, Logs, Source};
 
+// Built-in defaults applied before optional user `mpv.conf`.
+// `fbo-format=rgba8` avoids the dotted pattern rgba16f produced on OpenGL ES (RTX 3070, Windows).
+// `audio-fallback-to-null=yes` keeps audio track selection working when no audio device is available.
+const DEFAULT_INIT_PROPERTIES: [(&str, &str); 6] = [
+    ("video-timing-offset", "0"),
+    ("terminal", "yes"),
+    ("cache", "yes"),
+    ("fbo-format", "rgba8"),
+    ("hwdec", "auto-safe"),
+    ("audio-fallback-to-null", "yes"),
+];
+
 /// Initializes libmpv with built-in defaults, optional user `mpv.conf`, and mandatory embedded
 /// invariants (`vo=libmpv`, `osc=no`, `keep-open=no`, `loop-file=no`, no mpv keyboard bindings).
 pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<Mpv, String> {
@@ -14,12 +26,9 @@ pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<M
     let mut config_warning: Option<String> = None;
 
     let mpv = Mpv::with_initializer(|init| {
-        init.set_property("video-timing-offset", "0")?;
-        init.set_property("terminal", "yes")?;
-        init.set_property("cache", "yes")?;
-        // rgba8 avoids the dotted pattern rgba16f produced on OpenGL ES (RTX 3070, Windows).
-        init.set_property("fbo-format", "rgba8")?;
-        init.set_property("hwdec", "auto-safe")?;
+        for (prop, val) in DEFAULT_INIT_PROPERTIES {
+            init.set_property(prop, val)?;
+        }
 
         if let Some(path) = custom_path {
             if !Path::new(path).is_file() {
@@ -120,7 +129,12 @@ pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fbo_format_for_shaders, shader_property_updates};
+    use super::{DEFAULT_INIT_PROPERTIES, fbo_format_for_shaders, shader_property_updates};
+
+    #[test]
+    fn default_init_enables_audio_fallback_to_null() {
+        assert!(DEFAULT_INIT_PROPERTIES.contains(&("audio-fallback-to-null", "yes")));
+    }
 
     #[test]
     fn fbo_format_switches_between_rgba8_and_rgba16f() {
