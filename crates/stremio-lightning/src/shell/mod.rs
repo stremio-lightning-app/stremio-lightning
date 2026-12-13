@@ -169,14 +169,14 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
             pip.clone(),
             focused,
             move |focused, was_focused| {
-                let effects = focus_ctrl.on_focus_change(
+                let effects = focus_ctrl.on_focus_change(focus_playback::FocusContext {
                     focused,
                     was_focused,
-                    win_focus.upgrade().is_some_and(|w| w.get_playing()),
-                    pip_focus.is_active(),
-                    app_focus.local_extras().pause_on_lost_focus,
-                    video_focus.is_paused(),
-                );
+                    playing: win_focus.upgrade().is_some_and(|w| w.get_playing()),
+                    pip_active: pip_focus.is_active(),
+                    pause_on_lost_focus: app_focus.local_extras().pause_on_lost_focus,
+                    video_paused: video_focus.is_paused(),
+                });
                 if effects.sync_account {
                     app_focus.sync_account();
                 }

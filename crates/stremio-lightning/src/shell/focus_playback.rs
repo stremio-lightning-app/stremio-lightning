@@ -1,6 +1,16 @@
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FocusContext {
+    pub focused: bool,
+    pub was_focused: bool,
+    pub playing: bool,
+    pub pip_active: bool,
+    pub pause_on_lost_focus: bool,
+    pub video_paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FocusEffects {
     pub sync_account: bool,
     pub set_paused: Option<bool>,
@@ -13,21 +23,13 @@ pub(crate) struct FocusPlaybackState {
 }
 
 impl FocusPlaybackState {
-    pub fn on_focus_change(
-        &mut self,
-        focused: bool,
-        was_focused: bool,
-        playing: bool,
-        pip_active: bool,
-        pause_on_lost_focus: bool,
-        video_paused: bool,
-    ) -> FocusEffects {
-        match (was_focused, focused) {
+    pub fn on_focus_change(&mut self, ctx: FocusContext) -> FocusEffects {
+        match (ctx.was_focused, ctx.focused) {
             (true, false) => {
-                if playing
-                    && !pip_active
-                    && pause_on_lost_focus
-                    && !video_paused
+                if ctx.playing
+                    && !ctx.pip_active
+                    && ctx.pause_on_lost_focus
+                    && !ctx.video_paused
                     && !self.paused_by_minimize
                 {
                     self.paused_by_focus = true;
@@ -43,9 +45,11 @@ impl FocusPlaybackState {
             (false, true) => {
                 self.paused_by_minimize = false;
                 let was_paused_by_focus = std::mem::take(&mut self.paused_by_focus);
-                let set_paused =
-                    (was_paused_by_focus && playing && !pip_active && pause_on_lost_focus)
-                        .then_some(false);
+                let set_paused = (was_paused_by_focus
+                    && ctx.playing
+                    && !ctx.pip_active
+                    && ctx.pause_on_lost_focus)
+                    .then_some(false);
                 FocusEffects {
                     sync_account: true,
                     set_paused,
@@ -76,23 +80,8 @@ impl FocusPlayback {
         Self::default()
     }
 
-    pub fn on_focus_change(
-        &self,
-        focused: bool,
-        was_focused: bool,
-        playing: bool,
-        pip_active: bool,
-        pause_on_lost_focus: bool,
-        video_paused: bool,
-    ) -> FocusEffects {
-        self.state.lock().unwrap().on_focus_change(
-            focused,
-            was_focused,
-            playing,
-            pip_active,
-            pause_on_lost_focus,
-            video_paused,
-        )
+    pub fn on_focus_change(&self, ctx: FocusContext) -> FocusEffects {
+        self.state.lock().unwrap().on_focus_change(ctx)
     }
 
     pub fn on_minimize_pause(&self) {
