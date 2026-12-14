@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import worker from "../src/index.js";
 import { parseMarkdownReport } from "../src/markdown.js";
+import { extractQaTarget, syncQaIssue } from "../src/issue-sync.js";
 
 function createMockKV() {
   const store = new Map();
@@ -194,6 +195,7 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
     addEventListener() {},
   });
   const byId = new Map();
+  const windowListeners = new Map();
   const sandbox = {
     localStorage: { getItem: () => null, setItem() {} },
     matchMedia: () => ({ matches: false }),
@@ -204,7 +206,11 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
       getElementById: (id) => byId.get(id) || byId.set(id, makeEl()).get(id),
       querySelectorAll: () => [],
     },
-    window: { addEventListener() {} },
+    window: {
+      addEventListener(type, fn) {
+        windowListeners.set(type, fn);
+      },
+    },
     encodeURIComponent,
     decodeURIComponent,
     setTimeout,
@@ -212,12 +218,90 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   vm.createContext(sandbox);
   for (const s of pageScripts) vm.runInContext(s, sandbox);
   assert.equal(byId.get("tally").innerHTML, "<span>1 to fix</span><span>1 passed</span>");
+  assert.match(byId.get("view-root").innerHTML, /data-col="fixing"/);
   assert.equal(sandbox.mediaUrl("https://cdn.example/a.mp4"), "https://cdn.example/a.mp4");
   assert.equal(sandbox.mediaUrl("/media/a.mp4"), `/media/${created.id}/media/a.mp4`);
   assert.match(sandbox.issueUrl({ id: "x", title: "Bug", mediaFile: "https://cdn.example/a.mp4", priority: "Bug" }), /Evidence%3A%20https%3A%2F%2Fcdn\.example/);
 
   const reportJson = await (await worker.fetch(new Request(created.apiUrl), env)).json();
   const itemId = reportJson.items[0].id;
+
+  const badUrlPatch = await worker.fetch(
+    new Request(`https://qa.example/api/reports/${created.id}/items/${itemId}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer secret-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ column: "fixing", issueUrl: "javascript:alert(1)" }),
+    }),
+    env,
+  );
+  assert.equal(badUrlPatch.status, 400);
+
+  let foreignFetchCalled = false;
+  const ignoredSync = await syncQaIssue({
+    body: `QA report: https://evil.example/r/${created.id}#${itemId}`,
+    issueUrl: "https://github.com/stremio-lightning-app/stremio-lightning/issues/140",
+    workerUrl: "https://qa.example",
+    token: "secret-token",
+    fetchImpl: () => {
+      foreignFetchCalled = true;
+      throw new Error("should not call foreign host");
+    },
+  });
+  assert.equal(ignoredSync.skipped, true);
+  assert.equal(foreignFetchCalled, false);
+
+  const synced = await syncQaIssue({
+    body: `QA report: https://qa.example/r/${created.id}#${itemId}\nPR #116`,
+    issueUrl: "https://github.com/stremio-lightning-app/stremio-lightning/issues/140",
+    workerUrl: "https://qa.example/",
+    token: "secret-token",
+    fetchImpl: (input, init) => worker.fetch(new Request(input, init), env),
+  });
+  assert.equal(synced.item.column, "fixing");
+  assert.equal(synced.item.updatedBy, "github");
+  assert.equal(synced.item.issueUrl, "https://github.com/stremio-lightning-app/stremio-lightning/issues/140");
+  assert.equal(synced.summary.needsFix, 0);
+  assert.equal(synced.summary.fixing, 1);
+
+  const updatedPageHtml = await (await worker.fetch(new Request(created.url), env)).text();
+  const updatedById = new Map();
+  const updatedSandbox = {
+    ...sandbox,
+    location: { origin: "https://qa.example", pathname: `/r/${created.id}`, hash: `#${itemId}` },
+    document: {
+      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
+      getElementById: (id) => updatedById.get(id) || updatedById.set(id, makeEl()).get(id),
+      querySelectorAll: () => [],
+    },
+    window: { addEventListener() {} },
+  };
+  vm.createContext(updatedSandbox);
+  for (const [, s] of updatedPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(s, updatedSandbox);
+  }
+  assert.equal(updatedById.get("tally").innerHTML, "<span>0 to fix</span><span>1 fixing</span><span>1 passed</span>");
+  assert.match(updatedById.get("drawer").innerHTML, /View issue #140/);
+
+  const updatedIndexHtml = await (await worker.fetch(new Request("https://qa.example/"), env)).text();
+  const idxById = new Map();
+  const idxSandbox = {
+    localStorage: { getItem: () => null, setItem() {} },
+    matchMedia: () => ({ matches: false }),
+    document: {
+      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
+      getElementById: (id) => idxById.get(id) || idxById.set(id, makeEl()).get(id),
+      querySelectorAll: () => [],
+    },
+    encodeURIComponent,
+  };
+  vm.createContext(idxSandbox);
+  for (const [, s] of updatedIndexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(s, idxSandbox);
+  }
+  assert.match(idxById.get("runs-root").innerHTML, /1 fixing/);
+  idxById.get("f-open").onclick();
+  assert.match(idxById.get("runs-root").innerHTML, /Picture-in-Picture/);
+
   const patchRes = await worker.fetch(
     new Request(`https://qa.example/api/reports/${created.id}/items/${itemId}`, {
       method: "PATCH",
@@ -230,6 +314,7 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   const patched = await patchRes.json();
   assert.equal(patched.item.column, "passed");
   assert.equal(patched.summary.needsFix, 0);
+  assert.equal(patched.summary.fixing, 0);
   assert.equal(patched.summary.passed, 2);
 
   const delRes = await worker.fetch(
@@ -242,4 +327,94 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   assert.equal(delRes.status, 200);
   const afterDel = await worker.fetch(new Request(created.url), env);
   assert.equal(afterDel.status, 404);
+});
+
+test("extractQaTarget matches only configured worker origin", () => {
+  assert.deepEqual(
+    extractQaTarget(
+      "QA report: https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails",
+      "https://stremio-lightning-qa.hoxcof.workers.dev/",
+    ),
+    {
+      workerUrl: "https://stremio-lightning-qa.hoxcof.workers.dev",
+      reportId: "pr139-b5736a0-14aa00",
+      itemId: "audio-tracks-keyboard-nav-fails",
+    },
+  );
+  assert.equal(
+    extractQaTarget(
+      "QA report: https://attacker.example/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails",
+      "https://stremio-lightning-qa.hoxcof.workers.dev",
+    ),
+    null,
+  );
+});
+
+test("needs-fix keeps Create GitHub issue even with prior issueUrl and focus refreshes after click", async () => {
+  const env = {
+    QA_STORE: createMockKV(),
+    QA_API_TOKEN: "secret-token",
+    GITHUB_REPO: "https://github.com/stremio-lightning-app/stremio-lightning",
+  };
+  const report = {
+    id: "pr139-test",
+    pr: "139",
+    feature: "Audio tracks",
+    items: [
+      {
+        id: "audio-nav",
+        title: "Audio nav fails",
+        priority: "Bug",
+        blocker: false,
+        scope: "pr",
+        column: "needs-fix",
+        mediaKind: "none",
+        mediaFile: "",
+        expected: "Switches track",
+        actual: "Jumps back",
+        steps: [],
+        logs: "",
+        issueUrl: "https://github.com/stremio-lightning-app/stremio-lightning/issues/132",
+      },
+    ],
+  };
+  await env.QA_STORE.put("report:pr139-test", JSON.stringify(report));
+  const html = await (await worker.fetch(new Request("https://qa.example/r/pr139-test"), env)).text();
+
+  const makeEl = () => ({
+    innerHTML: "",
+    textContent: "",
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {},
+  });
+  const byId = new Map();
+  const listeners = new Map();
+  const updatedReport = {
+    ...report,
+    items: [{ ...report.items[0], column: "fixing", updatedBy: "github", issueUrl: "https://github.com/stremio-lightning-app/stremio-lightning/issues/140" }],
+  };
+  const sandbox = {
+    localStorage: { getItem: () => null, setItem() {} },
+    matchMedia: () => ({ matches: false }),
+    location: { origin: "https://qa.example", pathname: "/r/pr139-test", hash: "#audio-nav" },
+    history: { replaceState() {} },
+    document: {
+      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
+      getElementById: (id) => byId.get(id) || byId.set(id, makeEl()).get(id),
+      querySelectorAll: () => [],
+    },
+    window: { addEventListener: (t, fn) => listeners.set(t, fn) },
+    fetch: async () => ({ ok: true, json: async () => updatedReport }),
+    encodeURIComponent,
+    decodeURIComponent,
+    setTimeout,
+  };
+  vm.createContext(sandbox);
+  for (const [, s] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(s, sandbox);
+
+  assert.match(byId.get("drawer").innerHTML, /Create GitHub issue/);
+  byId.get("create-issue-btn").onclick();
+  await listeners.get("focus")();
+  assert.equal(byId.get("tally").innerHTML, "<span>0 to fix</span><span>1 fixing</span><span>0 passed</span>");
+  assert.match(byId.get("drawer").innerHTML, /View issue #140/);
 });

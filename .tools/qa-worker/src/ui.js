@@ -107,8 +107,9 @@ const BASE_CSS = `
   }
   .icon-btn:hover { border-color: var(--border-strong); color: var(--text); }
   .board-wrap { max-width: 1380px; margin: 0 auto; padding: 24px 24px 64px; }
-  .board { display: grid; grid-template-columns: repeat(3, minmax(280px, 1fr)); gap: 18px; align-items: start; }
-  @media (max-width: 940px) { .board { grid-template-columns: 1fr; } }
+  .board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 16px; align-items: start; }
+  @media (max-width: 1120px) { .board { grid-template-columns: repeat(2, minmax(260px, 1fr)); } }
+  @media (max-width: 640px) { .board { grid-template-columns: 1fr; } }
   .col {
     background: var(--surface-subtle); border-radius: var(--r-lg); corner-shape: squircle;
     padding: 12px; border: 1px solid var(--border); min-height: 220px;
@@ -320,7 +321,7 @@ export function renderIndexPage(reports) {
     document.getElementById("f-open").classList.toggle("active", state.filter === "open");
     const q = state.query.trim().toLowerCase();
     const filtered = RUNS.filter(r => {
-      if (state.filter === "open" && !(r.needsFix > 0)) return false;
+      if (state.filter === "open" && !((r.needsFix > 0) || ((r.fixing || 0) > 0))) return false;
       if (!q) return true;
       const hay = ("#" + (r.pr || "") + " " + (r.feature || "") + " " + (r.commit || "") + " " + (r.os || "") + " " + (r.id || "")).toLowerCase();
       return hay.includes(q);
@@ -336,13 +337,22 @@ export function renderIndexPage(reports) {
       '<th style="width:95px">Passed</th><th style="width:48px"></th>' +
     '</tr></thead><tbody>' + filtered.map(r => {
       const prLabel = r.pr ? "#" + r.pr : r.id;
+      const needsFix = Number(r.needsFix || 0);
+      const fixing = Number(r.fixing || 0);
+      const openCell = (needsFix > 0 && fixing > 0)
+        ? '<span class="sev-text sev-blocker">' + needsFix + ' to fix</span> <span style="color:var(--text-2)">· ' + fixing + ' fixing</span>'
+        : (needsFix > 0
+          ? '<span class="sev-text sev-blocker">' + needsFix + ' to fix</span>'
+          : (fixing > 0
+            ? '<span style="color:var(--accent);font-weight:500">' + fixing + ' fixing</span>'
+            : '<span style="color:var(--text-2)">0 to fix</span>'));
       return '<tr data-href="/r/' + encodeURIComponent(r.id) + '">' +
         '<td><code>' + esc(prLabel) + '</code></td>' +
         '<td style="font-weight:550">' + esc(r.feature) + '</td>' +
         '<td><code>' + esc(r.commit || "") + '</code></td>' +
         '<td style="color:var(--text-2)">' + esc(r.os || "") + '</td>' +
         '<td style="color:var(--text-2)">' + esc(r.date || "") + '</td>' +
-        '<td>' + (r.needsFix > 0 ? '<span class="sev-text sev-blocker">' + r.needsFix + ' to fix</span>' : '<span style="color:var(--text-2)">0 to fix</span>') + '</td>' +
+        '<td>' + openCell + '</td>' +
         '<td style="color:var(--text-2)">' + r.passed + ' passed</td>' +
         '<td style="text-align:right"><button class="del-btn" data-del="' + esc(r.id) + '" data-lbl="' + esc(prLabel + " " + r.feature) + '" title="Delete report" aria-label="Delete report">' + TRASH + '</button></td>' +
       '</tr>';
@@ -433,14 +443,25 @@ const ICONS = {
 const COLUMNS = [
   { key: "needs-fix", label: "Needs fix" },
   { key: "fix-later", label: "Fix later" },
+  { key: "fixing", label: "Fixing" },
   { key: "passed", label: "Passed" }
 ];
 
 const state = {
   view: "board",
   selectedId: (() => { try { return location.hash ? decodeURIComponent(location.hash.slice(1)) : null; } catch { return location.hash.slice(1); } })(),
-  dragId: null
+  dragId: null,
+  pendingIssueRefresh: false
 };
+
+function safeExternalUrl(u) {
+  return typeof u === "string" && /^https?:\\/\\//i.test(u) ? u : "";
+}
+
+function issueLinkLabel(url) {
+  const m = url.match(/\\/issues\\/(\\d+)/);
+  return m ? "View issue #" + m[1] : "View GitHub issue";
+}
 
 function esc(s) {
   return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -511,8 +532,12 @@ function syncThemeIcon() {
 
 function renderTally() {
   const needsFix = REPORT.items.filter(i => i.column === "needs-fix").length;
+  const fixing = REPORT.items.filter(i => i.column === "fixing").length;
   const passed = REPORT.items.filter(i => i.column === "passed").length;
-  document.getElementById("tally").innerHTML = "<span>" + needsFix + " to fix</span><span>" + passed + " passed</span>";
+  document.getElementById("tally").innerHTML =
+    "<span>" + needsFix + " to fix</span>" +
+    (fixing ? "<span>" + fixing + " fixing</span>" : "") +
+    "<span>" + passed + " passed</span>";
 }
 
 function renderBoard() {
@@ -594,9 +619,14 @@ function renderDrawer() {
     '</div>' +
     '<div class="drawer-foot">' +
       '<button class="btn" id="copy-link">Copy link</button>' +
-      (item.column !== "passed"
-        ? '<a class="btn btn-primary" href="' + esc(issueUrl(item)) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>'
-        : '<span style="font-size:12.5px;color:var(--text-3)">In Passed</span>') +
+      ((() => {
+        if (item.column === "passed") return '<span style="font-size:12.5px;color:var(--text-3)">In Passed</span>';
+        const linkedIssue = item.column === "fixing" ? safeExternalUrl(item.issueUrl) : "";
+        if (linkedIssue) {
+          return '<a class="btn" href="' + esc(linkedIssue) + '" target="_blank" rel="noopener">' + esc(issueLinkLabel(linkedIssue)) + ' ' + ICONS.external + '</a>';
+        }
+        return '<a class="btn btn-primary" id="create-issue-btn" href="' + esc(issueUrl(item)) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>';
+      })()) +
     '</div>';
 
   drawer.classList.add("open");
@@ -609,6 +639,10 @@ function renderDrawer() {
     e.target.textContent = "Copied";
     setTimeout(() => { e.target.textContent = "Copy link"; }, 1200);
   };
+  const createBtn = document.getElementById("create-issue-btn");
+  if (createBtn) {
+    createBtn.onclick = () => { state.pendingIssueRefresh = true; };
+  }
 }
 
 function closeDrawer() {
@@ -676,6 +710,19 @@ document.getElementById("theme-toggle").onclick = () => {
 };
 document.getElementById("scrim").onclick = closeDrawer;
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.selectedId) closeDrawer(); });
+window.addEventListener("focus", async () => {
+  if (!state.pendingIssueRefresh || typeof fetch !== "function") return;
+  state.pendingIssueRefresh = false;
+  try {
+    const res = await fetch("/api/reports/" + encodeURIComponent(REPORT.id), { cache: "no-store" });
+    if (!res.ok) return;
+    const fresh = await res.json();
+    if (fresh && Array.isArray(fresh.items)) {
+      REPORT.items = fresh.items;
+      render();
+    }
+  } catch {}
+});
 
 render();
 </script>

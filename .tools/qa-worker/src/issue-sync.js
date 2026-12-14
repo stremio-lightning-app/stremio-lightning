@@ -1,0 +1,54 @@
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function extractQaTarget(body, workerUrl) {
+  if (!body || !workerUrl) return null;
+  const base = String(workerUrl).replace(/\/+$/, "");
+  const re = new RegExp(
+    escapeRegExp(base) + "/r/([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})#([a-zA-Z0-9._%-]+)",
+  );
+  const match = String(body).match(re);
+  if (!match) return null;
+  return { workerUrl: base, reportId: match[1], itemId: match[2] };
+}
+
+export async function syncQaIssue({
+  body,
+  issueUrl,
+  workerUrl,
+  token,
+  fetchImpl = globalThis.fetch,
+}) {
+  const target = extractQaTarget(body, workerUrl);
+  if (!target) return { skipped: true, reason: "no-matching-link" };
+  if (!token) throw new Error("Missing QA_API_TOKEN");
+
+  const endpoint = `${target.workerUrl}/api/reports/${encodeURIComponent(target.reportId)}/items/${target.itemId}`;
+  const res = await fetchImpl(endpoint, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      column: "fixing",
+      updatedBy: "github",
+      issueUrl: issueUrl || "",
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`QA worker PATCH failed (${res.status}): ${text}`);
+  }
+  return res.json();
+}
+
+export async function syncQaIssueFromEnv() {
+  return syncQaIssue({
+    body: process.env.ISSUE_BODY || "",
+    issueUrl: process.env.ISSUE_URL || "",
+    workerUrl: process.env.QA_WORKER_URL || "",
+    token: process.env.QA_API_TOKEN || "",
+  });
+}
