@@ -6,14 +6,13 @@ use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures::channel::mpsc::Receiver;
-use stremio_core::runtime::{Env, RuntimeEvent};
-use stremio_core::types::profile::Profile;
+use stremio_core::runtime::RuntimeEvent;
 
-use super::catalog_sync::load_stored_buckets;
+use super::catalog_sync::{load_profile, load_stored_buckets};
 use super::images::{shown_images, snapshot_images};
 use super::{
     ActiveScreen, AppModel, AppModelField, AppNotice, AppRuntime, ArmedMod, BoardCatalogRange,
-    GridReport, ScreenMask, SearchCatalogRange, Snapshot,
+    BoardData, GridReport, ScreenMask, SearchCatalogRange, Snapshot,
 };
 use crate::plumbing::env::AppEnv;
 use crate::plumbing::images::Images;
@@ -74,13 +73,8 @@ impl AppStore {
     ) -> Result<(Arc<Self>, CoreEventReceiver), String> {
         AppEnv::init(data_dir.clone(), tokio.clone()).map_err(|e| e.message())?;
         let logs = Arc::new(Logs::recording_to(data_dir.join("logs").join("app.log")));
-        let profile: Profile = tokio
-            .block_on(AppEnv::get_storage(
-                stremio_core::constants::PROFILE_STORAGE_KEY,
-            ))
-            .map_err(|e| e.message())?
-            .unwrap_or_default();
-        let buckets = load_stored_buckets(tokio, profile.uid());
+        let profile = load_profile(tokio, &logs);
+        let buckets = load_stored_buckets(tokio, profile.uid(), &logs);
         let (runtime, events) = super::build::runtime_with_storage(profile, buckets);
         let runtime = Arc::new(runtime);
         let images = tokio.block_on(async { Images::default() });
@@ -94,6 +88,14 @@ impl AppStore {
 
         let mut initial = Snapshot::default();
         if let Ok(model) = runtime.model() {
+            let (status, rows, spotlight, spotlight_loading) =
+                board::data_with_extras(&model, &extras);
+            initial.board = Arc::new(BoardData {
+                status,
+                rows,
+                spotlight,
+                spotlight_loading,
+            });
             initial.settings = Arc::new(settings::data(&model, &extras));
             initial.search_popup = Arc::new(search::popup_data(&model, ""));
         }
@@ -111,8 +113,8 @@ impl AppStore {
             local_extras: Mutex::new(extras),
             installed_themes: Mutex::new(installed_themes),
             snapshot: Mutex::new(initial),
-            dirty: AtomicU16::new(0),
-            stale: Mutex::new(ScreenMask::BOARD.union(ScreenMask::LIBRARY)),
+            dirty: AtomicU16::new(ScreenMask::BOARD.bits()),
+            stale: Mutex::new(ScreenMask::EMPTY),
             observer: Mutex::new(None),
             active_screen: Mutex::new(ActiveScreen::Board),
             board_visible: Mutex::new(board::Viewport::default()),

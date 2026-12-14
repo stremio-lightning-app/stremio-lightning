@@ -48,6 +48,36 @@ impl StoredBuckets {
             search_history: SearchHistoryBucket::new(uid),
         }
     }
+
+    pub fn for_uid(self, uid: UID) -> Self {
+        Self {
+            library: if self.library.uid == uid {
+                self.library
+            } else {
+                LibraryBucket::new(uid.clone(), vec![])
+            },
+            streams: if self.streams.uid == uid {
+                self.streams
+            } else {
+                StreamsBucket::new(uid.clone())
+            },
+            server_urls: if self.server_urls.uid == uid {
+                self.server_urls
+            } else {
+                ServerUrlsBucket::new::<AppEnv>(uid.clone())
+            },
+            notifications: if self.notifications.uid == uid {
+                self.notifications
+            } else {
+                NotificationsBucket::new::<AppEnv>(uid.clone(), vec![])
+            },
+            search_history: if self.search_history.uid == uid {
+                self.search_history
+            } else {
+                SearchHistoryBucket::new(uid)
+            },
+        }
+    }
 }
 
 /// The runtime, and the events it will report. The effects the models asked for are already
@@ -71,31 +101,13 @@ pub fn runtime_with_storage(
     buckets: StoredBuckets,
 ) -> (AppRuntime, Receiver<RuntimeEvent<AppEnv, AppModel>>) {
     let uid = profile.uid();
-    let library = if buckets.library.uid == uid {
-        buckets.library
-    } else {
-        LibraryBucket::new(uid.clone(), vec![])
-    };
-    let streams = if buckets.streams.uid == uid {
-        buckets.streams
-    } else {
-        StreamsBucket::new(uid.clone())
-    };
-    let server_urls = if buckets.server_urls.uid == uid {
-        buckets.server_urls
-    } else {
-        ServerUrlsBucket::new::<AppEnv>(uid.clone())
-    };
-    let notifications = if buckets.notifications.uid == uid {
-        buckets.notifications
-    } else {
-        NotificationsBucket::new::<AppEnv>(uid.clone(), vec![])
-    };
-    let search_history = if buckets.search_history.uid == uid {
-        buckets.search_history
-    } else {
-        SearchHistoryBucket::new(uid.clone())
-    };
+    let StoredBuckets {
+        library,
+        streams,
+        server_urls,
+        notifications,
+        search_history,
+    } = buckets.for_uid(uid.clone());
     // `default()` has nothing to pick from, so a `Load` with no selection would select nothing.
     let (discover, discover_effects) = CatalogWithFilters::<MetaItemPreview>::new(&profile);
     let (installed_addons, installed_effects) = InstalledAddonsWithFilters::new(&profile);
@@ -217,4 +229,42 @@ pub fn pull_from_api(runtime: &AppRuntime) {
         field: None,
         action: Action::Ctx(ActionCtx::PullNotifications),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use stremio_core::types::profile::UserId;
+
+    use super::*;
+
+    #[test]
+    fn stored_buckets_for_uid_drops_foreign_accounts() {
+        let foreign = Some(UserId("other-user".to_owned()));
+        let active = Some(UserId("active-user".to_owned()));
+        let mut buckets = StoredBuckets::empty(foreign.clone());
+        buckets.search_history = serde_json::from_value(json!({
+            "uid": "other-user",
+            "items": { "dune": "2026-10-03T00:00:00Z" }
+        }))
+        .expect("search history");
+        buckets.server_urls = serde_json::from_value(json!({
+            "uid": "other-user",
+            "items": { "http://192.168.1.99:11470/": "2026-10-03T00:00:00Z" }
+        }))
+        .expect("server urls");
+
+        let filtered = buckets.for_uid(active.clone());
+        assert_eq!(filtered.library.uid, active);
+        assert_eq!(filtered.streams.uid, active);
+        assert_eq!(filtered.server_urls.uid, active);
+        assert_eq!(filtered.notifications.uid, active);
+        assert_eq!(filtered.search_history.uid, active);
+        assert!(filtered.search_history.items.is_empty());
+        assert!(!filtered
+            .server_urls
+            .items
+            .keys()
+            .any(|u| u.as_str() == "http://192.168.1.99:11470/"));
+    }
 }
