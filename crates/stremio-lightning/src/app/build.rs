@@ -22,7 +22,7 @@ use stremio_core::types::addon::Descriptor;
 use stremio_core::types::events::DismissedEventsBucket;
 use stremio_core::types::library::LibraryBucket;
 use stremio_core::types::notifications::NotificationsBucket;
-use stremio_core::types::profile::Profile;
+use stremio_core::types::profile::{Profile, UID};
 use stremio_core::types::resource::MetaItemPreview;
 use stremio_core::types::search_history::SearchHistoryBucket;
 use stremio_core::types::server_urls::ServerUrlsBucket;
@@ -30,20 +30,69 @@ use stremio_core::types::streams::StreamsBucket;
 
 use super::{AppModel, AppModelField, AppRuntime};
 
+pub struct StoredBuckets {
+    pub library: LibraryBucket,
+    pub streams: StreamsBucket,
+    pub server_urls: ServerUrlsBucket,
+    pub notifications: NotificationsBucket,
+    pub search_history: SearchHistoryBucket,
+}
+
+impl StoredBuckets {
+    pub fn empty(uid: UID) -> Self {
+        Self {
+            library: LibraryBucket::new(uid.clone(), vec![]),
+            streams: StreamsBucket::new(uid.clone()),
+            server_urls: ServerUrlsBucket::new::<AppEnv>(uid.clone()),
+            notifications: NotificationsBucket::new::<AppEnv>(uid.clone(), vec![]),
+            search_history: SearchHistoryBucket::new(uid),
+        }
+    }
+}
+
 /// The runtime, and the events it will report. The effects the models asked for are already
 /// queued inside it, so calling this and then [`load_everything`] is all a caller has to do.
 pub fn runtime(profile: Profile) -> (AppRuntime, Receiver<RuntimeEvent<AppEnv, AppModel>>) {
     let uid = profile.uid();
-    runtime_with_history(profile, SearchHistoryBucket::new(uid))
+    runtime_with_storage(profile, StoredBuckets::empty(uid))
 }
 
 pub fn runtime_with_history(
     profile: Profile,
     search_history: SearchHistoryBucket,
 ) -> (AppRuntime, Receiver<RuntimeEvent<AppEnv, AppModel>>) {
+    let mut buckets = StoredBuckets::empty(profile.uid());
+    buckets.search_history = search_history;
+    runtime_with_storage(profile, buckets)
+}
+
+pub fn runtime_with_storage(
+    profile: Profile,
+    buckets: StoredBuckets,
+) -> (AppRuntime, Receiver<RuntimeEvent<AppEnv, AppModel>>) {
     let uid = profile.uid();
-    let search_history = if search_history.uid == uid {
-        search_history
+    let library = if buckets.library.uid == uid {
+        buckets.library
+    } else {
+        LibraryBucket::new(uid.clone(), vec![])
+    };
+    let streams = if buckets.streams.uid == uid {
+        buckets.streams
+    } else {
+        StreamsBucket::new(uid.clone())
+    };
+    let server_urls = if buckets.server_urls.uid == uid {
+        buckets.server_urls
+    } else {
+        ServerUrlsBucket::new::<AppEnv>(uid.clone())
+    };
+    let notifications = if buckets.notifications.uid == uid {
+        buckets.notifications
+    } else {
+        NotificationsBucket::new::<AppEnv>(uid.clone(), vec![])
+    };
+    let search_history = if buckets.search_history.uid == uid {
+        buckets.search_history
     } else {
         SearchHistoryBucket::new(uid.clone())
     };
@@ -51,8 +100,6 @@ pub fn runtime_with_history(
     let (discover, discover_effects) = CatalogWithFilters::<MetaItemPreview>::new(&profile);
     let (installed_addons, installed_effects) = InstalledAddonsWithFilters::new(&profile);
     let (remote_addons, remote_effects) = CatalogWithFilters::<Descriptor>::new(&profile);
-    let library = LibraryBucket::new(uid.clone(), vec![]);
-    let notifications = NotificationsBucket::new::<AppEnv>(uid.clone(), vec![]);
     // The preview is built from the buckets rather than defaulted, so a library that came back
     // with the stored session has its row on the first frame. After that the core keeps it in
     // step with the library by itself: it is stremio-core's model, not a second copy of it.
@@ -67,8 +114,8 @@ pub fn runtime_with_history(
         ctx: Ctx::new(
             profile,
             library,
-            StreamsBucket::new(uid.clone()),
-            ServerUrlsBucket::new::<AppEnv>(uid.clone()),
+            streams,
+            server_urls,
             notifications,
             search_history,
             DismissedEventsBucket::new(uid),

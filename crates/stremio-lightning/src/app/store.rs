@@ -9,7 +9,7 @@ use futures::channel::mpsc::Receiver;
 use stremio_core::runtime::{Env, RuntimeEvent};
 use stremio_core::types::profile::Profile;
 
-use super::catalog_sync::load_search_history;
+use super::catalog_sync::load_stored_buckets;
 use super::images::{shown_images, snapshot_images};
 use super::{
     ActiveScreen, AppModel, AppModelField, AppNotice, AppRuntime, ArmedMod, BoardCatalogRange,
@@ -80,8 +80,8 @@ impl AppStore {
             ))
             .map_err(|e| e.message())?
             .unwrap_or_default();
-        let search_history = load_search_history(tokio, profile.uid());
-        let (runtime, events) = super::build::runtime_with_history(profile, search_history);
+        let buckets = load_stored_buckets(tokio, profile.uid());
+        let (runtime, events) = super::build::runtime_with_storage(profile, buckets);
         let runtime = Arc::new(runtime);
         let images = tokio.block_on(async { Images::default() });
         let mut extras = LocalExtras::load(&data_dir);
@@ -112,7 +112,7 @@ impl AppStore {
             installed_themes: Mutex::new(installed_themes),
             snapshot: Mutex::new(initial),
             dirty: AtomicU16::new(0),
-            stale: Mutex::new(ScreenMask::EMPTY),
+            stale: Mutex::new(ScreenMask::BOARD.union(ScreenMask::LIBRARY)),
             observer: Mutex::new(None),
             active_screen: Mutex::new(ActiveScreen::Board),
             board_visible: Mutex::new(board::Viewport::default()),

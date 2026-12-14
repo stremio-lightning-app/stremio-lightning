@@ -115,7 +115,15 @@ pub(super) fn source_rows(
     meta_id: Option<&str>,
     picked: Option<&str>,
 ) -> Vec<Source> {
-    let last_stream: Option<&Stream> = meta_id.zip(picked).and_then(|(m, v)| {
+    let video_id = picked.or_else(|| {
+        model
+            .meta_details
+            .selected
+            .as_ref()
+            .and_then(|s| s.stream_path.as_ref())
+            .map(|p| p.id.as_str())
+    });
+    let last_stream: Option<&Stream> = meta_id.zip(video_id).and_then(|(m, v)| {
         model
             .ctx
             .streams
