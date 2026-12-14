@@ -51,7 +51,6 @@ pub(crate) fn install(
     }
 
     let weak: Weak<MainWindow> = window.as_weak();
-    let x11_weak = weak.clone();
     let cursor = Rc::new(Cell::new(LogicalPosition::new(0.0, 0.0)));
     let icon_installed = Rc::new(Cell::new(false));
     let frame_state = super::windows_frame::FrameState::default();
@@ -64,7 +63,7 @@ pub(crate) fn install(
             if !icon_installed.get()
                 && slint_window
                     .with_winit_window(|winit_window: &Window| {
-                        super::x11_minimize::install(winit_window, &x11_weak, shell_id);
+                        super::x11_minimize::install(winit_window, &weak, shell_id);
                         match icon() {
                             Ok(icon) => winit_window.set_window_icon(Some(icon)),
                             Err(error) => eprintln!("[window] {error}"),

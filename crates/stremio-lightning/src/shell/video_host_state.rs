@@ -6,8 +6,8 @@ use slint::{ComponentHandle, GraphicsAPI, Weak};
 
 use crate::plumbing::logs::Logs;
 use crate::plumbing::player::{
-    is_software_gl_renderer, player_unavailable, DesiredSettings, MpvSession, PlayerConfig, Status,
-    StreamRestore,
+    is_software_gl_renderer, player_unavailable, DesiredSettings, ExternalSubtitle, MpvSession,
+    PlayerConfig, Status, StreamRestore,
 };
 use crate::MainWindow;
 
@@ -24,7 +24,7 @@ pub(super) struct HostState {
     pub(super) config: Option<PlayerConfig>,
     pub(super) desired: DesiredSettings,
     pub(super) active_url: Option<String>,
-    pub(super) external_subs: Vec<(String, String, String)>,
+    pub(super) external_subs: Vec<ExternalSubtitle>,
     pub(super) shaders_applied: bool,
     pub(super) pending_play: Option<(String, f64)>,
     pub(super) pending_reload: Option<ReloadRequest>,
@@ -200,8 +200,7 @@ impl HostState {
                 self.external_subs
                     .iter()
                     .rev()
-                    .find(|(_, title, lang)| title == &track.title && lang == &track.language)
-                    .or_else(|| self.external_subs.last())
+                    .find(|sub| sub.title == track.title && sub.language == track.language)
                     .cloned()
             });
             let sub_id = match selected_sub {

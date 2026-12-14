@@ -83,11 +83,11 @@ impl MpvSession {
         };
         let paused = restore.as_ref().is_some_and(|r| r.paused);
         let _ = self.mpv.set_property("start", start.as_str());
-        self.pending_resume = (resume_at > 0.0).then_some(resume_at);
-        self.pending_restore = restore;
         self.mpv
             .command("loadfile", &[url, "replace"])
             .map_err(describe)?;
+        self.pending_resume = (resume_at > 0.0).then_some(resume_at);
+        self.pending_restore = restore;
         let _ = self.mpv.set_property("pause", paused);
         Ok(())
     }

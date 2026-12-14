@@ -203,9 +203,13 @@ impl VideoPlayer {
     pub(crate) fn add_subtitles(&self, url: &str, title: &str, lang: &str) -> Result<(), String> {
         {
             let mut host = self.state.borrow_mut();
-            host.external_subs.retain(|(u, _, _)| u != url);
+            host.external_subs.retain(|sub| sub.url != url);
             host.external_subs
-                .push((url.to_owned(), title.to_owned(), lang.to_owned()));
+                .push(crate::plumbing::player::ExternalSubtitle {
+                    url: url.to_owned(),
+                    title: title.to_owned(),
+                    language: lang.to_owned(),
+                });
         }
         self.with_session(|s| s.add_subtitles(url, title, lang))
     }

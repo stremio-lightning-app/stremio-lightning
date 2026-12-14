@@ -50,7 +50,7 @@ fn rebuilds_session_only_when_clearing_active_shaders_on_software_gl() {
 }
 
 use super::HostState;
-use crate::plumbing::player::{Status, StreamRestore, Track};
+use crate::plumbing::player::{ExternalSubtitle, Status, StreamRestore, Track};
 
 fn track(id: &str, title: &str, language: &str, selected: bool, external: bool) -> Track {
     Track {
@@ -112,16 +112,16 @@ fn snapshot_reload_preserves_subtitles_off_and_active_tracks() {
     assert_eq!(off.restore.sub_pos, Some(90.0));
 
     state.external_subs = vec![
-        (
-            "https://sub.test/1.srt".to_owned(),
-            "First".to_owned(),
-            "eng".to_owned(),
-        ),
-        (
-            "https://sub.test/2.srt".to_owned(),
-            "Second".to_owned(),
-            "spa".to_owned(),
-        ),
+        ExternalSubtitle {
+            url: "https://sub.test/1.srt".to_owned(),
+            title: "First".to_owned(),
+            language: "eng".to_owned(),
+        },
+        ExternalSubtitle {
+            url: "https://sub.test/2.srt".to_owned(),
+            title: "Second".to_owned(),
+            language: "spa".to_owned(),
+        },
     ];
     state.status.subtitles = vec![
         track("3", "First", "eng", true, true),
@@ -133,10 +133,17 @@ fn snapshot_reload_preserves_subtitles_off_and_active_tracks() {
     assert_eq!(ext.restore.sub_id, None);
     assert_eq!(
         ext.restore.external_sub,
-        Some((
-            "https://sub.test/1.srt".to_owned(),
-            "First".to_owned(),
-            "eng".to_owned()
-        ))
+        Some(ExternalSubtitle {
+            url: "https://sub.test/1.srt".to_owned(),
+            title: "First".to_owned(),
+            language: "eng".to_owned(),
+        })
     );
+
+    state.status.subtitles = vec![track("5", "Local Sidecar", "fre", true, true)];
+    let sidecar = state
+        .snapshot_reload()
+        .expect("reload with unmatched external sidecar sub");
+    assert_eq!(sidecar.restore.external_sub, None);
+    assert_eq!(sidecar.restore.sub_id.as_deref(), Some("5"));
 }

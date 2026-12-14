@@ -33,8 +33,9 @@ pub(super) fn install(
 ) {
 }
 
-pub(super) fn has_hidden_atom(atoms: &[u32], hidden_atom: u32) -> bool {
-    atoms.contains(&hidden_atom)
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn has_hidden_atom(mut atoms: impl Iterator<Item = u32>, hidden_atom: u32) -> bool {
+    atoms.any(|atom| atom == hidden_atom)
 }
 
 #[cfg(target_os = "linux")]
@@ -100,8 +101,7 @@ mod linux {
         let Some(iter) = reply.value32() else {
             return false;
         };
-        let atoms: Vec<u32> = iter.collect();
-        super::has_hidden_atom(&atoms, hidden_atom)
+        super::has_hidden_atom(iter, hidden_atom)
     }
 }
 
@@ -111,8 +111,8 @@ mod tests {
 
     #[test]
     fn detects_net_wm_state_hidden_atom_in_property_list() {
-        assert!(!has_hidden_atom(&[], 42));
-        assert!(!has_hidden_atom(&[10, 20, 30], 42));
-        assert!(has_hidden_atom(&[10, 42, 30], 42));
+        assert!(!has_hidden_atom([].into_iter(), 42));
+        assert!(!has_hidden_atom([10, 20, 30].into_iter(), 42));
+        assert!(has_hidden_atom([10, 42, 30].into_iter(), 42));
     }
 }
