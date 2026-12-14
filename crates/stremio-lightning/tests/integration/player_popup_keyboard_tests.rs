@@ -170,6 +170,15 @@ fn subtitles_right_and_tab_jump_between_columns() {
     tap(window, Key::RightArrow.into());
     assert_eq!(*delay_step.borrow(), 1);
 
+    // Step down to Vertical Position and test the real bottom-up position callback (5% -> 6% -> 5%).
+    assert_eq!(player_ui.get_subtitles_position(), 5.0);
+    tap(window, Key::DownArrow.into());
+    tap(window, Key::DownArrow.into());
+    tap(window, Key::RightArrow.into());
+    assert_eq!(player_ui.get_subtitles_position(), 6.0);
+    tap(window, Key::LeftArrow.into());
+    assert_eq!(player_ui.get_subtitles_position(), 5.0);
+
     // Shift+Tab -> back to Variants, Left -> back to Languages (OFF), Enter chooses "".
     tap_shift_tab(window);
     tap(window, Key::LeftArrow.into());

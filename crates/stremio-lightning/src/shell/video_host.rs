@@ -153,6 +153,7 @@ impl VideoPlayer {
             true
         });
         host.teardown_requested = needs_teardown;
+        host.reset_subtitles_position_on_stop();
         host.status = Status::default();
         drop(host);
         if needs_teardown {
@@ -198,8 +199,29 @@ impl VideoPlayer {
     pub(crate) fn set_subtitles_scale(&self, v: f64) -> Result<(), String> {
         self.with_session(|s| s.set_prop("sub-scale", v))
     }
-    pub(crate) fn set_subtitles_position(&self, v: f64) -> Result<(), String> {
-        self.with_session(|s| s.set_prop("sub-pos", v))
+    pub(crate) fn subtitles_vertical_offset(&self) -> f64 {
+        self.state.borrow().subtitles_vertical_offset()
+    }
+
+    pub(crate) fn set_subtitles_vertical_offset(&self, offset: f64) -> Result<f64, String> {
+        let (clamped, applied) = self
+            .state
+            .borrow_mut()
+            .set_subtitles_vertical_offset(offset);
+        if matches!(applied, Some(Ok(()))) {
+            if let Some(w) = self.weak.upgrade() {
+                w.window().request_redraw();
+            }
+        }
+        applied.unwrap_or(Ok(())).map(|()| clamped)
+    }
+
+    pub(crate) fn set_subtitles_clearance(&self, clearance: f64) {
+        if self.state.borrow_mut().set_subtitles_clearance(clearance) {
+            if let Some(w) = self.weak.upgrade() {
+                w.window().request_redraw();
+            }
+        }
     }
     pub(crate) fn set_subtitles_delay(&self, v: f64) -> Result<(), String> {
         self.with_session(|s| s.set_prop("sub-delay", v))
@@ -245,10 +267,6 @@ impl VideoPlayer {
     }
 
     pub(crate) fn apply_settings(&self, settings: &PlayerConfig) {
-        let mut host = self.state.borrow_mut();
-        host.config = Some(settings.clone());
-        if let Some(session) = host.session.as_ref() {
-            session.apply_config(settings);
-        }
+        self.state.borrow_mut().apply_settings(settings);
     }
 }

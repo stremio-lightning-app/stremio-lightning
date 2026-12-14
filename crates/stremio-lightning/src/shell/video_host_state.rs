@@ -156,4 +156,77 @@ impl HostState {
         self.status = next.clone();
         Some((next, self.listener.clone(), self.showing))
     }
+
+    pub(super) fn subtitles_vertical_offset(&self) -> f64 {
+        self.desired.resolved_subtitles_offset(self.config.as_ref())
+    }
+
+    pub(super) fn apply_subtitles_position(&self) -> Option<Result<(), String>> {
+        let offset = self.subtitles_vertical_offset();
+        let clearance = self.desired.controls_clearance;
+        self.session
+            .as_ref()
+            .map(|s| s.apply_subtitles_position(offset, clearance))
+    }
+
+    pub(super) fn set_subtitles_vertical_offset(
+        &mut self,
+        offset: f64,
+    ) -> (f64, Option<Result<(), String>>) {
+        let clamped = self.desired.set_subtitles_vertical_offset(offset);
+        (clamped, self.apply_subtitles_position())
+    }
+
+    pub(super) fn set_subtitles_clearance(&mut self, clearance: f64) -> bool {
+        if !self.desired.set_controls_clearance(clearance) {
+            return false;
+        }
+        matches!(self.apply_subtitles_position(), Some(Ok(())))
+    }
+
+    pub(super) fn apply_settings(&mut self, settings: &PlayerConfig) {
+        self.desired
+            .sync_subtitles_offset_from_config(self.config.as_ref(), settings);
+        self.config = Some(settings.clone());
+        if let Some(session) = self.session.as_ref() {
+            session.apply_config(settings);
+        }
+        let _ = self.apply_subtitles_position();
+    }
+
+    pub(super) fn reset_subtitles_position_on_stop(&mut self) {
+        self.desired.reset_subtitles_position(self.config.as_ref());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subtitles_vertical_offset_tracks_player_tweaks_settings_changes_and_stop() {
+        let mut host = HostState::default();
+        assert_eq!(host.subtitles_vertical_offset(), 5.0);
+
+        let mut cfg = PlayerConfig::default();
+        cfg.subtitles_offset = 12;
+        host.apply_settings(&cfg);
+        assert_eq!(host.subtitles_vertical_offset(), 12.0);
+
+        let (clamped, _) = host.set_subtitles_vertical_offset(24.0);
+        assert_eq!(clamped, 24.0);
+        assert_eq!(host.subtitles_vertical_offset(), 24.0);
+
+        // Unrelated setting edit keeps the in-player offset tweak.
+        cfg.subtitles_bold = true;
+        host.apply_settings(&cfg);
+        assert_eq!(host.subtitles_vertical_offset(), 24.0);
+
+        // Stopping playback reverts to the Settings value; editing Settings overrides immediately.
+        host.reset_subtitles_position_on_stop();
+        assert_eq!(host.subtitles_vertical_offset(), 12.0);
+        cfg.subtitles_offset = 8;
+        host.apply_settings(&cfg);
+        assert_eq!(host.subtitles_vertical_offset(), 8.0);
+    }
 }

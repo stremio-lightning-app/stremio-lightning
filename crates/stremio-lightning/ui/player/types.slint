@@ -109,6 +109,8 @@ export component PlayerMenu inherits Rectangle {
     in property <length> rem-size;
 
     border-radius: 0.75 * root.rem-size;
+    border-width: Theme.amoled ? 1px : 0px;
+    border-color: Theme.border-medium;
     background: Theme.modal-background;
     drop-shadow-blur: 2.7 * root.rem-size;
     drop-shadow-offset-y: 1.35 * root.rem-size;

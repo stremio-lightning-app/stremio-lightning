@@ -17,6 +17,8 @@ pub(crate) struct DesiredSettings {
     pub(crate) muted: Option<bool>,
     pub(crate) speed: Option<f64>,
     pub(crate) glsl_shaders: Option<String>,
+    pub(crate) subtitles_offset: Option<f64>,
+    pub(crate) controls_clearance: f64,
 }
 
 impl Default for DesiredSettings {
@@ -27,6 +29,8 @@ impl Default for DesiredSettings {
             muted: None,
             speed: None,
             glsl_shaders: None,
+            subtitles_offset: None,
+            controls_clearance: 0.0,
         }
     }
 }
@@ -96,7 +100,6 @@ pub struct Status {
     pub subtitles: Vec<Track>,
     pub subtitles_scale: f64,
     pub subtitles_delay: f64,
-    pub subtitles_position: f64,
     pub error: String,
     pub width: u32,
     pub height: u32,
@@ -205,22 +208,22 @@ mod tests {
     }
 
     #[test]
-    fn status_merge_preserves_event_fields_and_propagates_subtitles_position() {
+    fn status_merge_preserves_event_fields_and_propagates_measured_properties() {
         let events = Status {
             loaded: true,
             error: String::new(),
             ended: false,
-            subtitles_position: 0.0,
+            subtitles_scale: 0.0,
             ..Status::default()
         };
         let measured = Status {
-            subtitles_position: 95.0,
+            subtitles_scale: 1.2,
             time: Some(12.5),
             ..Status::default()
         };
         let merged = events.clone().with_measured(measured);
         assert!(merged.loaded);
-        assert_eq!(merged.subtitles_position, 95.0);
+        assert_eq!(merged.subtitles_scale, 1.2);
         assert_eq!(merged.time, Some(12.5));
         assert_ne!(events, merged);
     }

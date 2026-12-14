@@ -33,7 +33,7 @@ export global PlayerUi {
     in-out property <string> error;
     in-out property <float> subtitles-size: 100;
     in-out property <float> subtitles-offset: 0;
-    in-out property <float> subtitles-position: 100;
+    in-out property <float> subtitles-position: 5;
     in-out property <[LanguageOption]> subtitle-languages;
     in-out property <string> subtitle-language;
     in-out property <[PlayerTrack]> subtitle-variants;
@@ -92,6 +92,7 @@ export global PlayerUi {
     callback step-subtitles-offset(int);
     callback step-subtitles-size(int);
     callback step-subtitles-position(int);
+    callback set-subtitles-clearance(float);
     callback select-episode(string);
     callback select-season(int);
     callback choose-option(string);
