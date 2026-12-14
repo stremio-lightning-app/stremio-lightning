@@ -172,19 +172,22 @@ pub(crate) fn subtitle_rows(
         .iter()
         .filter(|t| same_language(&t.language, language))
         .map(|t| {
-            let title = if t.title.trim().is_empty() {
-                language_label.clone()
-            } else {
-                t.title.clone()
-            };
-            let origin = if t.external {
+            let raw_title = t.title.trim();
+            let origin = if t.external && !raw_title.is_empty() {
                 candidates
                     .iter()
-                    .find(|c| same_language(&c.language, &t.language) && variant_label(c) == title)
+                    .find(|c| {
+                        same_language(&c.language, &t.language) && variant_label(c) == raw_title
+                    })
                     .map(|c| c.origin.clone())
                     .unwrap_or_default()
             } else {
                 String::new()
+            };
+            let title = if raw_title.is_empty() {
+                language_label.clone()
+            } else {
+                t.title.clone()
             };
             SubtitleVariant {
                 id: t.id.clone(),
@@ -202,7 +205,7 @@ pub(crate) fn subtitle_rows(
             .filter(|c| same_language(&c.language, language))
             .filter(|c| {
                 let label = variant_label(c);
-                !tracks.iter().any(|t| t.external && t.title == label)
+                !tracks.iter().any(|t| t.external && t.title.trim() == label)
             })
             .map(|c| SubtitleVariant {
                 id: c.id.clone(),

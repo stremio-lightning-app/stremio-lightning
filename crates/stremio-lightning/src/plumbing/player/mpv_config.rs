@@ -4,8 +4,46 @@ use std::path::Path;
 
 use libmpv2::Mpv;
 
-use super::PlayerConfig;
+use super::{DesiredSettings, PlayerConfig};
 use crate::plumbing::logs::{Level, Logs, Source};
+
+impl DesiredSettings {
+    pub(crate) fn resolved_subtitles_offset(&self, config: Option<&PlayerConfig>) -> f64 {
+        self.subtitles_offset
+            .or_else(|| config.map(|c| f64::from(c.subtitles_offset.min(100))))
+            .unwrap_or(5.0)
+    }
+
+    pub(crate) fn set_subtitles_vertical_offset(&mut self, offset: f64) -> f64 {
+        let clamped = offset.clamp(0.0, 100.0);
+        self.subtitles_offset = Some(clamped);
+        clamped
+    }
+
+    pub(crate) fn set_controls_clearance(&mut self, clearance: f64) -> bool {
+        let clearance = clearance.clamp(0.0, 50.0);
+        if (self.controls_clearance - clearance).abs() < 0.01 {
+            return false;
+        }
+        self.controls_clearance = clearance;
+        true
+    }
+
+    pub(crate) fn sync_subtitles_offset_from_config(
+        &mut self,
+        prev: Option<&PlayerConfig>,
+        next: &PlayerConfig,
+    ) {
+        if prev.is_none_or(|p| p.subtitles_offset != next.subtitles_offset) {
+            self.subtitles_offset = Some(f64::from(next.subtitles_offset.min(100)));
+        }
+    }
+
+    pub(crate) fn reset_subtitles_position(&mut self, config: Option<&PlayerConfig>) {
+        self.subtitles_offset = config.map(|c| f64::from(c.subtitles_offset.min(100)));
+        self.controls_clearance = 0.0;
+    }
+}
 
 /// Initializes libmpv with built-in defaults, optional user `mpv.conf`, and mandatory embedded
 /// invariants (`vo=libmpv`, `osc=no`, `keep-open=no`, `loop-file=no`, no mpv keyboard bindings).

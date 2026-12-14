@@ -59,7 +59,7 @@ fn variants_and_languages_merge_file_tracks_and_addon_offers() {
     assert_eq!(dup[0].id, "9");
     assert_eq!(dup[0].origin, "OS");
 
-    // Sidecar external track without a matching candidate stays without addon origin.
+    // Sidecar external tracks without a matching title stay without addon origin.
     let sidecar = subtitle_rows(
         &[loaded("10", "eng", true, "Local.srt")],
         &candidates,
@@ -67,6 +67,24 @@ fn variants_and_languages_merge_file_tracks_and_addon_offers() {
     );
     let local_row = sidecar.iter().find(|r| r.id == "10").expect("sidecar row");
     assert_eq!(local_row.origin, "");
+
+    // Empty-titled local external track expands for display only and does not hijack an unlabeled addon offer.
+    let empty_local = subtitle_rows(&[loaded("11", "spa", true, "")], &candidates, "spa");
+    assert_eq!(empty_local.len(), 2);
+    assert_eq!(
+        (
+            empty_local[0].title.as_str(),
+            empty_local[0].origin.as_str()
+        ),
+        ("Español", "")
+    );
+    assert_eq!(
+        (
+            empty_local[1].title.as_str(),
+            empty_local[1].origin.as_str()
+        ),
+        ("Español", "OS")
+    );
 }
 
 #[test]

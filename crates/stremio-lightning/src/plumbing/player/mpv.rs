@@ -108,10 +108,7 @@ impl MpvSession {
         if let Some(cfg) = config {
             self.apply_config(cfg);
         }
-        let offset = desired
-            .subtitles_offset
-            .or_else(|| config.map(|c| f64::from(c.subtitles_offset.min(100))))
-            .unwrap_or(5.0);
+        let offset = desired.resolved_subtitles_offset(config);
         let _ = self.apply_subtitles_position(offset, desired.controls_clearance);
         self.apply_scale(desired.scale);
         let _ = desired.volume.map(|v| self.set_prop("volume", v));
@@ -219,7 +216,6 @@ impl MpvSession {
             subtitles: self.tracks("sub"),
             subtitles_scale: self.number("sub-scale").unwrap_or(1.0),
             subtitles_delay: self.number("sub-delay").unwrap_or(0.0),
-            subtitles_position: self.number("sub-pos").unwrap_or(100.0),
             width: self.number("width").unwrap_or(0.0).max(0.0) as u32,
             height: self.number("height").unwrap_or(0.0).max(0.0) as u32,
             error: String::new(),

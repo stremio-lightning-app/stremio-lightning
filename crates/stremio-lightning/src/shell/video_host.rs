@@ -199,18 +199,21 @@ impl VideoPlayer {
     pub(crate) fn set_subtitles_scale(&self, v: f64) -> Result<(), String> {
         self.with_session(|s| s.set_prop("sub-scale", v))
     }
-    pub(crate) fn subtitles_offset(&self) -> f64 {
-        self.state.borrow().subtitles_offset()
+    pub(crate) fn subtitles_vertical_offset(&self) -> f64 {
+        self.state.borrow().subtitles_vertical_offset()
     }
 
-    pub(crate) fn set_subtitles_offset(&self, offset: f64) -> Result<(), String> {
-        let applied = self.state.borrow_mut().set_subtitles_offset(offset);
+    pub(crate) fn set_subtitles_vertical_offset(&self, offset: f64) -> Result<f64, String> {
+        let (clamped, applied) = self
+            .state
+            .borrow_mut()
+            .set_subtitles_vertical_offset(offset);
         if matches!(applied, Some(Ok(()))) {
             if let Some(w) = self.weak.upgrade() {
                 w.window().request_redraw();
             }
         }
-        applied.unwrap_or(Ok(()))
+        applied.unwrap_or(Ok(())).map(|()| clamped)
     }
 
     pub(crate) fn set_subtitles_clearance(&self, clearance: f64) {

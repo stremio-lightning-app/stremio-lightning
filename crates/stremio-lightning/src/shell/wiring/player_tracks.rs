@@ -79,7 +79,7 @@ impl Wiring {
         ui.set_subtitles_enabled(status.subtitles.iter().any(|track| track.selected));
         ui.set_subtitles_size((status.subtitles_scale * 100.0) as f32);
         ui.set_subtitles_offset((status.subtitles_delay * 1000.0) as f32);
-        ui.set_subtitles_position(self.video.subtitles_offset() as f32);
+        ui.set_subtitles_position(self.video.subtitles_vertical_offset() as f32);
 
         if status.loaded && !status.subtitles.is_empty() {
             let applied = {
@@ -275,13 +275,10 @@ impl Wiring {
     }
 
     pub(super) fn player_step_subtitles_position(&self, step: i32) {
-        let current = self.video.subtitles_offset();
-        let next = (current + f64::from(step)).clamp(0.0, 100.0);
-        if self.video.set_subtitles_offset(next).is_ok() {
-            if let Some(window) = self.window.upgrade() {
-                window
-                    .global::<PlayerUi>()
-                    .set_subtitles_position(next as f32);
+        let target = self.video.subtitles_vertical_offset() + f64::from(step);
+        if let Ok(next) = self.video.set_subtitles_vertical_offset(target) {
+            if let Some(w) = self.window.upgrade() {
+                w.global::<PlayerUi>().set_subtitles_position(next as f32);
             }
         }
     }
