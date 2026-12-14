@@ -193,6 +193,7 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
     textContent: "",
     classList: { toggle() {}, add() {}, remove() {} },
     addEventListener() {},
+    querySelectorAll: () => [],
   });
   const byId = new Map();
   const windowListeners = new Map();
