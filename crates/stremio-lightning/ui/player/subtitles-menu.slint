@@ -1,4 +1,5 @@
 // Three-column Subtitles popup (Languages, Variants, Settings) for the Player screen.
+import { ScrollBar } from "../scroll-bar.slint";
 import { Theme } from "../theme.slint";
 import { LanguageRow, MenuHeader, SettingsStepper, TrackRow } from "menu-rows.slint";
 import { LanguageOption, PlayerTrack } from "types.slint";
@@ -106,29 +107,44 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
             rem-size: root.rem-size;
             title: "Subtitles Languages";
         }
-        lang-list := Flickable {
+        Rectangle {
             width: parent.width;
             height: root.list-height;
-            VerticalLayout {
-                spacing: 0.5 * root.rem-size;
-                padding-left: 1 * root.rem-size;
-                padding-right: 1 * root.rem-size;
-                padding-bottom: 1 * root.rem-size;
-                alignment: start;
-                LanguageRow {
-                    rem-size: root.rem-size;
-                    label: "OFF";
-                    selected: root.subtitle-language == "";
-                    focused: root.focus-index == 0;
-                    clicked => { root.focus-index = 0; root.choose-language(""); }
+            lang-list := Flickable {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    width: parent.width;
+                    spacing: 0.5 * root.rem-size;
+                    padding-left: 1 * root.rem-size;
+                    padding-right: 1 * root.rem-size;
+                    padding-bottom: 1 * root.rem-size;
+                    alignment: start;
+                    LanguageRow {
+                        rem-size: root.rem-size;
+                        label: "OFF";
+                        selected: root.subtitle-language == "";
+                        focused: root.focus-index == 0;
+                        clicked => { root.focus-index = 0; root.choose-language(""); }
+                    }
+                    for language[idx] in root.subtitle-languages: LanguageRow {
+                        rem-size: root.rem-size;
+                        label: language.label;
+                        selected: language.selected;
+                        focused: root.focus-index == idx + 1;
+                        clicked => { root.focus-index = idx + 1; root.choose-language(language.code); }
+                    }
                 }
-                for language[idx] in root.subtitle-languages: LanguageRow {
-                    rem-size: root.rem-size;
-                    label: language.label;
-                    selected: language.selected;
-                    focused: root.focus-index == idx + 1;
-                    clicked => { root.focus-index = idx + 1; root.choose-language(language.code); }
-                }
+            }
+            ScrollBar {
+                x: parent.width - self.width - 0.25 * root.rem-size;
+                y: 0px;
+                height: parent.height;
+                view-height: lang-list.height;
+                content-height: lang-list.content-height;
+                offset <=> lang-list.content-y;
             }
         }
     }
@@ -141,24 +157,39 @@ export component PlayerSubtitlesMenu inherits HorizontalLayout {
             rem-size: root.rem-size;
             title: "Subtitles Variants";
         }
-        variant-list := Flickable {
+        Rectangle {
             visible: root.subtitle-variants.length > 0;
             width: parent.width;
             height: root.subtitle-variants.length > 0 ? root.list-height : 0px;
-            if root.subtitle-variants.length > 0: VerticalLayout {
-                spacing: 0.5 * root.rem-size;
-                padding-left: 1 * root.rem-size;
-                padding-right: 1 * root.rem-size;
-                padding-bottom: 1 * root.rem-size;
-                alignment: start;
-                for track[idx] in root.subtitle-variants: TrackRow {
-                    rem-size: root.rem-size;
-                    primary: track.title;
-                    secondary: track.origin != "" ? track.origin : (track.external ? "External" : "Embedded");
-                    selected: track.selected;
-                    focused: root.focus-index == idx + 1 + root.subtitle-languages.length;
-                    clicked => { root.focus-index = idx + 1 + root.subtitle-languages.length; root.choose-subtitles(track.id); }
+            variant-list := Flickable {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                if root.subtitle-variants.length > 0: VerticalLayout {
+                    width: parent.width;
+                    spacing: 0.5 * root.rem-size;
+                    padding-left: 1 * root.rem-size;
+                    padding-right: 1 * root.rem-size;
+                    padding-bottom: 1 * root.rem-size;
+                    alignment: start;
+                    for track[idx] in root.subtitle-variants: TrackRow {
+                        rem-size: root.rem-size;
+                        primary: track.title;
+                        secondary: track.origin != "" ? track.origin : (track.external ? "External" : "Embedded");
+                        selected: track.selected;
+                        focused: root.focus-index == idx + 1 + root.subtitle-languages.length;
+                        clicked => { root.focus-index = idx + 1 + root.subtitle-languages.length; root.choose-subtitles(track.id); }
+                    }
                 }
+            }
+            ScrollBar {
+                x: parent.width - self.width - 0.25 * root.rem-size;
+                y: 0px;
+                height: parent.height;
+                view-height: variant-list.height;
+                content-height: variant-list.content-height;
+                offset <=> variant-list.content-y;
             }
         }
         if root.subtitle-variants.length == 0: VerticalLayout {

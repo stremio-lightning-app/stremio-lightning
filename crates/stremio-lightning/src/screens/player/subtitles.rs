@@ -171,17 +171,29 @@ pub(crate) fn subtitle_rows(
     let mut rows: Vec<SubtitleVariant> = tracks
         .iter()
         .filter(|t| same_language(&t.language, language))
-        .map(|t| SubtitleVariant {
-            id: t.id.clone(),
-            title: if t.title.trim().is_empty() {
+        .map(|t| {
+            let title = if t.title.trim().is_empty() {
                 language_label.clone()
             } else {
                 t.title.clone()
-            },
-            language: t.language.clone(),
-            selected: t.selected,
-            external: t.external,
-            origin: String::new(),
+            };
+            let origin = if t.external {
+                candidates
+                    .iter()
+                    .find(|c| same_language(&c.language, &t.language) && variant_label(c) == title)
+                    .map(|c| c.origin.clone())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            SubtitleVariant {
+                id: t.id.clone(),
+                title,
+                language: t.language.clone(),
+                selected: t.selected,
+                external: t.external,
+                origin,
+            }
         })
         .collect();
     rows.extend(

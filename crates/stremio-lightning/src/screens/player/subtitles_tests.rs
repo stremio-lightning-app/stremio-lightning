@@ -53,10 +53,20 @@ fn variants_and_languages_merge_file_tracks_and_addon_offers() {
     let fre = subtitle_rows(&[], &candidates, "fre");
     assert_eq!(fre[0].title, "Français");
 
-    // Already-loaded external file is not duplicated.
+    // Already-loaded external file is not duplicated and keeps the addon origin label.
     let dup = subtitle_rows(&[loaded("9", "eng", true, "SDH")], &candidates, "eng");
     assert_eq!(dup.len(), 1);
     assert_eq!(dup[0].id, "9");
+    assert_eq!(dup[0].origin, "OS");
+
+    // Sidecar external track without a matching candidate stays without addon origin.
+    let sidecar = subtitle_rows(
+        &[loaded("10", "eng", true, "Local.srt")],
+        &candidates,
+        "eng",
+    );
+    let local_row = sidecar.iter().find(|r| r.id == "10").expect("sidecar row");
+    assert_eq!(local_row.origin, "");
 }
 
 #[test]
