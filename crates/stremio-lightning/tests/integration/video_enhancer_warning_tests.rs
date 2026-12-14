@@ -8,7 +8,7 @@ use stremio_lightning::{ModsUi, Section};
 
 use crate::support::ui_driver;
 
-const WARNING: &str = "No hardware GPU detected. Shaders may be slow or unstable.";
+const WARNING: &str = "No hardware GPU detected. Video Enhancer requires a hardware GPU.";
 
 fn temp_dir(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!(

@@ -20,7 +20,7 @@ export component SoftwareGlBanner inherits Rectangle {
         padding-bottom: root.active ? 0.4 * root.rem-size : 0px;
         alignment: center;
         if root.active: Text {
-            text: "No hardware GPU detected. Shaders may be slow or unstable.";
+            text: "No hardware GPU detected. Video Enhancer requires a hardware GPU.";
             font-size: root.text-size;
             color: Theme.accent-yellow;
             wrap: word-wrap;

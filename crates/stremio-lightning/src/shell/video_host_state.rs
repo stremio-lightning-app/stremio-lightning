@@ -22,9 +22,6 @@ pub(super) struct HostState {
     pub(super) software_gl: Option<bool>,
     pub(super) config: Option<PlayerConfig>,
     pub(super) desired: DesiredSettings,
-    pub(super) active_url: Option<String>,
-    pub(super) shaders_applied: bool,
-    pub(super) reset_session: bool,
     pub(super) pending_play: Option<(String, f64)>,
     pub(super) pending_error: Option<String>,
     pub(super) teardown_requested: bool,
@@ -56,9 +53,6 @@ impl HostState {
     pub(super) fn on_teardown(&mut self) {
         self.gl_available = false;
         self.software_gl = None;
-        self.shaders_applied = false;
-        self.reset_session = false;
-        self.active_url = None;
         drop(self.session.take());
         if let Some(listener) = self.renderer_listener.as_ref() {
             listener(false);
@@ -73,22 +67,10 @@ impl HostState {
     ) {
         if self.teardown_requested && self.pending_play.is_none() && !self.showing {
             self.teardown_requested = false;
-            self.shaders_applied = false;
-            self.reset_session = false;
             drop(self.session.take());
             return;
         }
         self.teardown_requested = false;
-        if self.reset_session {
-            self.reset_session = false;
-            self.shaders_applied = false;
-            self.status.loaded = false;
-            self.status.ended = false;
-            self.status.error.clear();
-            if let Some(old) = self.session.take() {
-                old.stop();
-            }
-        }
         if let Some((url, resume_at)) = self.pending_play.take() {
             if let Some(error) = self.start_or_load(api, weak, logs, &url, resume_at) {
                 self.pending_error = Some(format!("Can't play this stream: {error}"));
@@ -125,12 +107,7 @@ impl HostState {
             let _ = frame_weak.upgrade_in_event_loop(|w| w.window().request_redraw());
         }) {
             Ok(mut created) => {
-                created.apply_desired(self.config.as_ref(), self.desired.clone());
-                self.shaders_applied = self
-                    .desired
-                    .glsl_shaders
-                    .as_deref()
-                    .is_some_and(|s| !s.is_empty());
+                created.apply_desired(self.config.as_ref(), self.effective_desired());
                 let err = created.load_stream(url, resume_at).err();
                 self.session = Some(created);
                 err
@@ -194,6 +171,14 @@ impl HostState {
         let _ = self.apply_subtitles_position();
     }
 
+    pub(super) fn effective_desired(&self) -> DesiredSettings {
+        let mut desired = self.desired.clone();
+        if self.software_gl == Some(true) {
+            desired.glsl_shaders = None;
+        }
+        desired
+    }
+
     pub(super) fn reset_subtitles_position_on_stop(&mut self) {
         self.desired.reset_subtitles_position(self.config.as_ref());
     }
@@ -228,5 +213,20 @@ mod tests {
         cfg.subtitles_offset = 8;
         host.apply_settings(&cfg);
         assert_eq!(host.subtitles_vertical_offset(), 8.0);
+    }
+
+    #[test]
+    fn effective_desired_strips_shaders_on_software_gl() {
+        let mut host = HostState::default();
+        host.desired.glsl_shaders = Some("KrigBilateral.glsl".to_owned());
+
+        host.software_gl = Some(true);
+        assert_eq!(host.effective_desired().glsl_shaders, None);
+
+        host.software_gl = Some(false);
+        assert_eq!(
+            host.effective_desired().glsl_shaders.as_deref(),
+            Some("KrigBilateral.glsl")
+        );
     }
 }

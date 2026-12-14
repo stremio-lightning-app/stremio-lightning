@@ -124,9 +124,7 @@ impl VideoPlayer {
             ..Status::default()
         };
         host.teardown_requested = false;
-        host.reset_session = false;
         host.pending_play = None;
-        host.active_url = Some(url.to_owned());
         if !self.events.running() {
             self.events.restart();
         }
@@ -144,8 +142,6 @@ impl VideoPlayer {
     pub(crate) fn stop(&self) {
         let mut host = self.state.borrow_mut();
         host.pending_play = None;
-        host.reset_session = false;
-        host.active_url = None;
         host.showing = false;
         self.events.stop();
         let needs_teardown = host.session.as_ref().is_some_and(|s| {
@@ -238,31 +234,13 @@ impl VideoPlayer {
     pub(crate) fn set_video_enhance(&self, shaders: String) {
         let mut host = self.state.borrow_mut();
         host.desired.glsl_shaders = Some(shaders.clone());
-        if !shaders.is_empty() {
-            if host.reset_session {
-                host.reset_session = false;
-                host.pending_play = None;
-            }
-            if let Some(session) = host.session.as_ref() {
-                let _ = session.apply_video_enhance(&shaders);
-                host.shaders_applied = true;
-            }
-            return;
-        }
-        if host.software_gl == Some(true) && host.shaders_applied && host.session.is_some() {
-            if let Some(url) = host.active_url.clone() {
-                host.pending_play = Some((url, host.status.time.unwrap_or(0.0)));
-                host.reset_session = true;
-                drop(host);
-                if let Some(w) = self.weak.upgrade() {
-                    w.window().request_redraw();
-                }
-                return;
-            }
-        }
+        let effective = if host.software_gl == Some(true) {
+            ""
+        } else {
+            shaders.as_str()
+        };
         if let Some(session) = host.session.as_ref() {
-            let _ = session.apply_video_enhance(&shaders);
-            host.shaders_applied = false;
+            let _ = session.apply_video_enhance(effective);
         }
     }
 
