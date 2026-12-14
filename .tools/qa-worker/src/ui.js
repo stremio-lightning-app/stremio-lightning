@@ -1,3 +1,5 @@
+import { COLUMN, COLUMNS } from "./constants.js";
+
 function escapeHtml(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -107,8 +109,9 @@ const BASE_CSS = `
   }
   .icon-btn:hover { border-color: var(--border-strong); color: var(--text); }
   .board-wrap { max-width: 1380px; margin: 0 auto; padding: 24px 24px 64px; }
-  .board { display: grid; grid-template-columns: repeat(3, minmax(280px, 1fr)); gap: 18px; align-items: start; }
-  @media (max-width: 940px) { .board { grid-template-columns: 1fr; } }
+  .board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 16px; align-items: start; }
+  @media (max-width: 1120px) { .board { grid-template-columns: repeat(2, minmax(260px, 1fr)); } }
+  @media (max-width: 640px) { .board { grid-template-columns: 1fr; } }
   .col {
     background: var(--surface-subtle); border-radius: var(--r-lg); corner-shape: squircle;
     padding: 12px; border: 1px solid var(--border); min-height: 220px;
@@ -320,7 +323,7 @@ export function renderIndexPage(reports) {
     document.getElementById("f-open").classList.toggle("active", state.filter === "open");
     const q = state.query.trim().toLowerCase();
     const filtered = RUNS.filter(r => {
-      if (state.filter === "open" && !(r.needsFix > 0)) return false;
+      if (state.filter === "open" && !((r.needsFix > 0) || ((r.fixing || 0) > 0))) return false;
       if (!q) return true;
       const hay = ("#" + (r.pr || "") + " " + (r.feature || "") + " " + (r.commit || "") + " " + (r.os || "") + " " + (r.id || "")).toLowerCase();
       return hay.includes(q);
@@ -336,13 +339,27 @@ export function renderIndexPage(reports) {
       '<th style="width:95px">Passed</th><th style="width:48px"></th>' +
     '</tr></thead><tbody>' + filtered.map(r => {
       const prLabel = r.pr ? "#" + r.pr : r.id;
+      const needsFix = Number(r.needsFix || 0);
+      const fixing = Number(r.fixing || 0);
+      const openParts = [];
+      if (needsFix > 0) openParts.push('<span class="sev-text sev-blocker">' + needsFix + ' to fix</span>');
+      if (fixing > 0) {
+        openParts.push(
+          needsFix > 0
+            ? '<span style="color:var(--text-2)">' + fixing + ' fixing</span>'
+            : '<span style="color:var(--accent);font-weight:500">' + fixing + ' fixing</span>'
+        );
+      }
+      const openCell = openParts.length
+        ? openParts.join(' <span style="color:var(--text-2)">·</span> ')
+        : '<span style="color:var(--text-2)">0 to fix</span>';
       return '<tr data-href="/r/' + encodeURIComponent(r.id) + '">' +
         '<td><code>' + esc(prLabel) + '</code></td>' +
         '<td style="font-weight:550">' + esc(r.feature) + '</td>' +
         '<td><code>' + esc(r.commit || "") + '</code></td>' +
         '<td style="color:var(--text-2)">' + esc(r.os || "") + '</td>' +
         '<td style="color:var(--text-2)">' + esc(r.date || "") + '</td>' +
-        '<td>' + (r.needsFix > 0 ? '<span class="sev-text sev-blocker">' + r.needsFix + ' to fix</span>' : '<span style="color:var(--text-2)">0 to fix</span>') + '</td>' +
+        '<td>' + openCell + '</td>' +
         '<td style="color:var(--text-2)">' + r.passed + ' passed</td>' +
         '<td style="text-align:right"><button class="del-btn" data-del="' + esc(r.id) + '" data-lbl="' + esc(prLabel + " " + r.feature) + '" title="Delete report" aria-label="Delete report">' + TRASH + '</button></td>' +
       '</tr>';
@@ -430,17 +447,24 @@ const ICONS = {
   external: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
 };
 
-const COLUMNS = [
-  { key: "needs-fix", label: "Needs fix" },
-  { key: "fix-later", label: "Fix later" },
-  { key: "passed", label: "Passed" }
-];
+const COLUMN = ${safeJsonForScript(COLUMN)};
+const COLUMNS = ${safeJsonForScript(COLUMNS)};
 
 const state = {
   view: "board",
   selectedId: (() => { try { return location.hash ? decodeURIComponent(location.hash.slice(1)) : null; } catch { return location.hash.slice(1); } })(),
-  dragId: null
+  dragId: null,
+  pendingIssueId: null
 };
+
+function safeExternalUrl(u) {
+  return typeof u === "string" && /^https?:\\/\\//i.test(u) ? u : "";
+}
+
+function issueLinkLabel(url) {
+  const m = url.match(/\\/issues\\/(\\d+)/);
+  return m ? "View issue #" + m[1] : "View GitHub issue";
+}
 
 function esc(s) {
   return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -453,7 +477,7 @@ function mediaUrl(file) {
   return "/media/" + encodeURIComponent(REPORT.id) + "/" + clean.split("/").map(encodeURIComponent).join("/");
 }
 
-function issueUrl(item) {
+function newIssueUrl(item) {
   const reportLink = location.origin + "/r/" + encodeURIComponent(REPORT.id) + "#" + encodeURIComponent(item.id);
   const title = "[QA] " + item.title;
   const labels = item.scope === "pre-existing" ? "bug,qa-finding" : "bug,qa-finding,ready-for-agent";
@@ -510,9 +534,13 @@ function syncThemeIcon() {
 }
 
 function renderTally() {
-  const needsFix = REPORT.items.filter(i => i.column === "needs-fix").length;
-  const passed = REPORT.items.filter(i => i.column === "passed").length;
-  document.getElementById("tally").innerHTML = "<span>" + needsFix + " to fix</span><span>" + passed + " passed</span>";
+  const needsFix = REPORT.items.filter(i => i.column === COLUMN.NEEDS_FIX).length;
+  const fixing = REPORT.items.filter(i => i.column === COLUMN.FIXING).length;
+  const passed = REPORT.items.filter(i => i.column === COLUMN.PASSED).length;
+  document.getElementById("tally").innerHTML =
+    "<span>" + needsFix + " to fix</span>" +
+    (fixing ? "<span>" + fixing + " fixing</span>" : "") +
+    "<span>" + passed + " passed</span>";
 }
 
 function renderBoard() {
@@ -594,9 +622,14 @@ function renderDrawer() {
     '</div>' +
     '<div class="drawer-foot">' +
       '<button class="btn" id="copy-link">Copy link</button>' +
-      (item.column !== "passed"
-        ? '<a class="btn btn-primary" href="' + esc(issueUrl(item)) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>'
-        : '<span style="font-size:12.5px;color:var(--text-3)">In Passed</span>') +
+      ((() => {
+        if (item.column === COLUMN.PASSED) return '<span style="font-size:12.5px;color:var(--text-3)">In Passed</span>';
+        const linkedIssue = item.column === COLUMN.FIXING ? safeExternalUrl(item.issueUrl) : "";
+        if (linkedIssue) {
+          return '<a class="btn" href="' + esc(linkedIssue) + '" target="_blank" rel="noopener">' + esc(issueLinkLabel(linkedIssue)) + ' ' + ICONS.external + '</a>';
+        }
+        return '<a class="btn btn-primary" id="create-issue-btn" href="' + esc(newIssueUrl(item)) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>';
+      })()) +
     '</div>';
 
   drawer.classList.add("open");
@@ -609,10 +642,15 @@ function renderDrawer() {
     e.target.textContent = "Copied";
     setTimeout(() => { e.target.textContent = "Copy link"; }, 1200);
   };
+  const createBtn = document.getElementById("create-issue-btn");
+  if (createBtn) {
+    createBtn.onclick = () => { state.pendingIssueId = item.id; };
+  }
 }
 
 function closeDrawer() {
   state.selectedId = null;
+  state.pendingIssueId = null;
   history.replaceState(null, "", location.pathname);
   render();
 }
@@ -657,6 +695,9 @@ function render() {
   document.getElementById("view-root").innerHTML = state.view === "board" ? renderBoard() : renderTable();
   document.querySelectorAll("[data-open]").forEach(el => {
     el.onclick = () => {
+      if (state.pendingIssueId && state.pendingIssueId !== el.dataset.open) {
+        state.pendingIssueId = null;
+      }
       state.selectedId = el.dataset.open;
       history.replaceState(null, "", "#" + encodeURIComponent(state.selectedId));
       render();
@@ -676,6 +717,28 @@ document.getElementById("theme-toggle").onclick = () => {
 };
 document.getElementById("scrim").onclick = closeDrawer;
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.selectedId) closeDrawer(); });
+window.addEventListener("focus", async () => {
+  const itemId = state.pendingIssueId;
+  if (!itemId || typeof fetch !== "function") return;
+  try {
+    const res = await fetch("/api/reports/" + encodeURIComponent(REPORT.id), { cache: "no-store" });
+    if (!res.ok) {
+      console.warn("Could not refresh QA report (status " + res.status + ").");
+      return;
+    }
+    const fresh = await res.json();
+    if (fresh && Array.isArray(fresh.items)) {
+      REPORT.items = fresh.items;
+      const updated = fresh.items.find(i => i.id === itemId);
+      if (!updated || updated.column === COLUMN.PASSED || (updated.column === COLUMN.FIXING && safeExternalUrl(updated.issueUrl))) {
+        state.pendingIssueId = null;
+      }
+      render();
+    }
+  } catch (err) {
+    console.warn("Could not refresh QA report:", err);
+  }
+});
 
 render();
 </script>

@@ -1,9 +1,9 @@
 import { parseMarkdownReport } from "./markdown.js";
 import { renderIndexPage, renderReportPage } from "./ui.js";
 import { faviconResponse } from "./favicon.js";
+import { COLUMN, COLUMNS, VALID_COLUMNS, SAFE_ID_RE } from "./constants.js";
 
-const VALID_COLUMNS = new Set(["needs-fix", "fix-later", "passed"]);
-const SAFE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
+const VALID_COLUMN_LIST = COLUMNS.map((c) => c.key).join(", ");
 const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
 
 function json(data, status = 200) {
@@ -68,9 +68,10 @@ function summarizeReport(report) {
     os: report.os || "",
     date: report.date || "",
     createdAt: report.createdAt || new Date().toISOString(),
-    needsFix: items.filter((i) => i.column === "needs-fix").length,
-    fixLater: items.filter((i) => i.column === "fix-later").length,
-    passed: items.filter((i) => i.column === "passed").length,
+    needsFix: items.filter((i) => i.column === COLUMN.NEEDS_FIX).length,
+    fixLater: items.filter((i) => i.column === COLUMN.FIX_LATER).length,
+    fixing: items.filter((i) => i.column === COLUMN.FIXING).length,
+    passed: items.filter((i) => i.column === COLUMN.PASSED).length,
   };
 }
 
@@ -243,13 +244,29 @@ export default {
       const body = await request.json();
       if (body.column !== undefined) {
         if (!VALID_COLUMNS.has(body.column)) {
-          return json({ error: "Invalid column. Use needs-fix, fix-later, or passed." }, 400);
+          return json({ error: `Invalid column. Use ${VALID_COLUMN_LIST}.` }, 400);
         }
         item.column = body.column;
       }
       if (typeof body.updatedBy === "string") item.updatedBy = body.updatedBy.slice(0, 64);
       if (typeof body.fixedInCommit === "string") item.fixedInCommit = body.fixedInCommit.slice(0, 40);
-      if (typeof body.issueUrl === "string") item.issueUrl = body.issueUrl.slice(0, 300);
+      if (typeof body.issueUrl === "string") {
+        const issueUrl = body.issueUrl.trim();
+        if (issueUrl) {
+          let parsed;
+          try {
+            parsed = new URL(issueUrl);
+          } catch {
+            return json({ error: "Invalid issueUrl. Expected http(s) URL." }, 400);
+          }
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return json({ error: "Invalid issueUrl. Expected http(s) URL." }, 400);
+          }
+          item.issueUrl = parsed.href.slice(0, 300);
+        } else {
+          item.issueUrl = null;
+        }
+      }
 
       await kv.put(`report:${id}`, JSON.stringify(report));
       await upsertIndex(kv, report);
