@@ -1,3 +1,5 @@
+import { COLUMN, COLUMNS } from "./constants.js";
+
 function escapeHtml(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -339,13 +341,18 @@ export function renderIndexPage(reports) {
       const prLabel = r.pr ? "#" + r.pr : r.id;
       const needsFix = Number(r.needsFix || 0);
       const fixing = Number(r.fixing || 0);
-      const openCell = (needsFix > 0 && fixing > 0)
-        ? '<span class="sev-text sev-blocker">' + needsFix + ' to fix</span> <span style="color:var(--text-2)">· ' + fixing + ' fixing</span>'
-        : (needsFix > 0
-          ? '<span class="sev-text sev-blocker">' + needsFix + ' to fix</span>'
-          : (fixing > 0
-            ? '<span style="color:var(--accent);font-weight:500">' + fixing + ' fixing</span>'
-            : '<span style="color:var(--text-2)">0 to fix</span>'));
+      const openParts = [];
+      if (needsFix > 0) openParts.push('<span class="sev-text sev-blocker">' + needsFix + ' to fix</span>');
+      if (fixing > 0) {
+        openParts.push(
+          needsFix > 0
+            ? '<span style="color:var(--text-2)">' + fixing + ' fixing</span>'
+            : '<span style="color:var(--accent);font-weight:500">' + fixing + ' fixing</span>'
+        );
+      }
+      const openCell = openParts.length
+        ? openParts.join(' <span style="color:var(--text-2)">·</span> ')
+        : '<span style="color:var(--text-2)">0 to fix</span>';
       return '<tr data-href="/r/' + encodeURIComponent(r.id) + '">' +
         '<td><code>' + esc(prLabel) + '</code></td>' +
         '<td style="font-weight:550">' + esc(r.feature) + '</td>' +
@@ -440,12 +447,8 @@ const ICONS = {
   external: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
 };
 
-const COLUMNS = [
-  { key: "needs-fix", label: "Needs fix" },
-  { key: "fix-later", label: "Fix later" },
-  { key: "fixing", label: "Fixing" },
-  { key: "passed", label: "Passed" }
-];
+const COLUMN = ${safeJsonForScript(COLUMN)};
+const COLUMNS = ${safeJsonForScript(COLUMNS)};
 
 const state = {
   view: "board",
@@ -474,7 +477,7 @@ function mediaUrl(file) {
   return "/media/" + encodeURIComponent(REPORT.id) + "/" + clean.split("/").map(encodeURIComponent).join("/");
 }
 
-function issueUrl(item) {
+function newIssueUrl(item) {
   const reportLink = location.origin + "/r/" + encodeURIComponent(REPORT.id) + "#" + encodeURIComponent(item.id);
   const title = "[QA] " + item.title;
   const labels = item.scope === "pre-existing" ? "bug,qa-finding" : "bug,qa-finding,ready-for-agent";
@@ -531,9 +534,9 @@ function syncThemeIcon() {
 }
 
 function renderTally() {
-  const needsFix = REPORT.items.filter(i => i.column === "needs-fix").length;
-  const fixing = REPORT.items.filter(i => i.column === "fixing").length;
-  const passed = REPORT.items.filter(i => i.column === "passed").length;
+  const needsFix = REPORT.items.filter(i => i.column === COLUMN.NEEDS_FIX).length;
+  const fixing = REPORT.items.filter(i => i.column === COLUMN.FIXING).length;
+  const passed = REPORT.items.filter(i => i.column === COLUMN.PASSED).length;
   document.getElementById("tally").innerHTML =
     "<span>" + needsFix + " to fix</span>" +
     (fixing ? "<span>" + fixing + " fixing</span>" : "") +
@@ -620,12 +623,12 @@ function renderDrawer() {
     '<div class="drawer-foot">' +
       '<button class="btn" id="copy-link">Copy link</button>' +
       ((() => {
-        if (item.column === "passed") return '<span style="font-size:12.5px;color:var(--text-3)">In Passed</span>';
-        const linkedIssue = item.column === "fixing" ? safeExternalUrl(item.issueUrl) : "";
+        if (item.column === COLUMN.PASSED) return '<span style="font-size:12.5px;color:var(--text-3)">In Passed</span>';
+        const linkedIssue = item.column === COLUMN.FIXING ? safeExternalUrl(item.issueUrl) : "";
         if (linkedIssue) {
           return '<a class="btn" href="' + esc(linkedIssue) + '" target="_blank" rel="noopener">' + esc(issueLinkLabel(linkedIssue)) + ' ' + ICONS.external + '</a>';
         }
-        return '<a class="btn btn-primary" id="create-issue-btn" href="' + esc(issueUrl(item)) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>';
+        return '<a class="btn btn-primary" id="create-issue-btn" href="' + esc(newIssueUrl(item)) + '" target="_blank" rel="noopener">Create GitHub issue ' + ICONS.external + '</a>';
       })()) +
     '</div>';
 
@@ -727,7 +730,7 @@ window.addEventListener("focus", async () => {
     if (fresh && Array.isArray(fresh.items)) {
       REPORT.items = fresh.items;
       const updated = fresh.items.find(i => i.id === itemId);
-      if (!updated || updated.column === "fixing" || updated.column === "passed") {
+      if (!updated || updated.column === COLUMN.PASSED || (updated.column === COLUMN.FIXING && safeExternalUrl(updated.issueUrl))) {
         state.pendingIssueId = null;
       }
       render();

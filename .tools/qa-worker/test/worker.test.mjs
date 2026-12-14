@@ -192,7 +192,7 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   assert.match(byId.get("view-root").innerHTML, /data-col="fixing"/);
   assert.equal(sandbox.mediaUrl("https://cdn.example/a.mp4"), "https://cdn.example/a.mp4");
   assert.equal(sandbox.mediaUrl("/media/a.mp4"), `/media/${created.id}/media/a.mp4`);
-  assert.match(sandbox.issueUrl({ id: "x", title: "Bug", mediaFile: "https://cdn.example/a.mp4", priority: "Bug" }), /Evidence%3A%20https%3A%2F%2Fcdn\.example/);
+  assert.match(sandbox.newIssueUrl({ id: "x", title: "Bug", mediaFile: "https://cdn.example/a.mp4", priority: "Bug" }), /Evidence%3A%20https%3A%2F%2Fcdn\.example/);
 
   const reportJson = await (await worker.fetch(new Request(created.apiUrl), env)).json();
   const itemId = reportJson.items[0].id;
@@ -318,8 +318,20 @@ test("extractQaTarget matches only configured worker origin and valid item ids",
       itemId: "audio-tracks-keyboard-nav-fails",
     },
   );
+  assert.deepEqual(
+    extractQaTarget(
+      "Card: [link](https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails)",
+      "https://stremio-lightning-qa.hoxcof.workers.dev",
+    ),
+    {
+      workerUrl: "https://stremio-lightning-qa.hoxcof.workers.dev",
+      reportId: "pr139-b5736a0-14aa00",
+      itemId: "audio-tracks-keyboard-nav-fails",
+    },
+  );
   for (const bad of [
     "https://attacker.example/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails",
+    "https://other.example/?u=https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails",
     "https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#..",
     "https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#%2e%2e",
   ]) {
@@ -374,4 +386,75 @@ test("needs-fix keeps Create GitHub issue even with prior issueUrl and focus ret
   await listeners.get("focus")();
   assert.equal(byId.get("tally").innerHTML, "<span>0 to fix</span><span>1 fixing</span><span>0 passed</span>");
   assert.match(byId.get("drawer").innerHTML, /View issue #140/);
+});
+
+
+test("focus refresh keeps retrying when card is already in fixing without issueUrl", async () => {
+  const env = {
+    QA_STORE: createMockKV(),
+    QA_API_TOKEN: "secret-token",
+    GITHUB_REPO: "https://github.com/stremio-lightning-app/stremio-lightning",
+  };
+  const report = {
+    id: "pr143-manual-fixing",
+    pr: "143",
+    feature: "Manual fixing",
+    items: [
+      {
+        id: "manual-item",
+        title: "Already in fixing",
+        priority: "Bug",
+        blocker: false,
+        scope: "pr",
+        column: "fixing",
+        mediaKind: "none",
+        mediaFile: "",
+        expected: "Links issue",
+        actual: "No link yet",
+        steps: [],
+        logs: "",
+        issueUrl: null,
+      },
+    ],
+  };
+  await env.QA_STORE.put("report:pr143-manual-fixing", JSON.stringify(report));
+  const html = await (await worker.fetch(new Request("https://qa.example/r/pr143-manual-fixing"), env)).text();
+
+  const syncedReport = {
+    ...report,
+    items: [{ ...report.items[0], updatedBy: "github", issueUrl: "https://github.com/stremio-lightning-app/stremio-lightning/issues/144" }],
+  };
+  let calls = 0;
+  const { byId, listeners } = runHtmlInVm(html, "/r/pr143-manual-fixing", "#manual-item", {
+    fetch: async () => ({ ok: true, json: async () => (++calls === 1 ? report : syncedReport) }),
+  });
+
+  assert.match(byId.get("drawer").innerHTML, /Create GitHub issue/);
+  byId.get("create-issue-btn").onclick();
+  await listeners.get("focus")();
+  assert.match(byId.get("drawer").innerHTML, /Create GitHub issue/);
+  await listeners.get("focus")();
+  assert.match(byId.get("drawer").innerHTML, /View issue #144/);
+  assert.equal(calls, 2);
+  await listeners.get("focus")();
+  assert.equal(calls, 2);
+});
+
+test("index treats legacy reports without fixing summary count as 0", async () => {
+  const env = { QA_STORE: createMockKV(), QA_API_TOKEN: "secret-token" };
+  await env.QA_STORE.put(
+    "index",
+    JSON.stringify([
+      { id: "legacy-closed", pr: "100", feature: "Legacy Closed", commit: "aaa1111", os: "Linux", date: "2026-12-01", needsFix: 0, fixLater: 0, passed: 3 },
+      { id: "legacy-open", pr: "101", feature: "Legacy Open", commit: "bbb2222", os: "Linux", date: "2026-12-02", needsFix: 2, fixLater: 0, passed: 1 },
+    ]),
+  );
+  const html = await (await worker.fetch(new Request("https://qa.example/"), env)).text();
+  const { byId } = runHtmlInVm(html, "/");
+  assert.match(byId.get("runs-root").innerHTML, /0 to fix/);
+  assert.match(byId.get("runs-root").innerHTML, /2 to fix/);
+  assert.doesNotMatch(byId.get("runs-root").innerHTML, /NaN/);
+  byId.get("f-open").onclick();
+  assert.match(byId.get("runs-root").innerHTML, /Legacy Open/);
+  assert.doesNotMatch(byId.get("runs-root").innerHTML, /Legacy Closed/);
 });

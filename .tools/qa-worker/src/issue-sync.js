@@ -1,3 +1,5 @@
+import { COLUMN, REPORT_ID_PATTERN } from "./constants.js";
+
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -6,7 +8,11 @@ export function extractQaTarget(body, workerUrl) {
   if (!body || !workerUrl) return null;
   const base = String(workerUrl).replace(/\/+$/, "");
   const re = new RegExp(
-    escapeRegExp(base) + "/r/([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})#([a-zA-Z0-9](?:[a-zA-Z0-9._%-]*[a-zA-Z0-9_%-])?)",
+    "(?:^|[\\s(<[\"'`])" +
+      escapeRegExp(base) +
+      "/r/(" +
+      REPORT_ID_PATTERN +
+      ")#([a-zA-Z0-9](?:[a-zA-Z0-9._%-]*[a-zA-Z0-9_%-])?)",
   );
   const match = String(body).match(re);
   if (!match) return null;
@@ -41,7 +47,7 @@ export async function syncQaIssue({
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      column: "fixing",
+      column: COLUMN.FIXING,
       updatedBy: "github",
       issueUrl: issueUrl || "",
     }),
