@@ -22,6 +22,8 @@ pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<M
         init.set_property("hwdec", "auto-safe")?;
         // Keep mpv audio track selection active when no audio output device is available.
         init.set_property("audio-fallback-to-null", "yes")?;
+        // Match the Settings preview scale at 100% (overridable via custom mpv.conf).
+        init.set_property("sub-font-size", "36")?;
 
         if let Some(path) = custom_path {
             if !Path::new(path).is_file() {
@@ -49,15 +51,17 @@ pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<M
     Ok(mpv)
 }
 
+pub(super) fn mpv_sub_pos(bottom_offset: f64, controls_clearance: f64) -> f64 {
+    let offset = bottom_offset.clamp(0.0, 100.0);
+    let clearance = controls_clearance.clamp(0.0, 50.0);
+    100.0 - (clearance + offset * (100.0 - clearance) / 100.0)
+}
+
 pub(super) fn apply_config(mpv: &Mpv, settings: &PlayerConfig) {
     let pick = |on: bool, yes: &'static str, no: &'static str| if on { yes } else { no };
     let _ = mpv.set_property(
         "sub-scale",
         f64::from(settings.subtitles_size).max(1.0) / 100.0,
-    );
-    let _ = mpv.set_property(
-        "sub-pos",
-        i64::from(100u32.saturating_sub(settings.subtitles_offset.min(100))),
     );
     let _ = mpv.set_property("sub-bold", settings.subtitles_bold);
     for (prop, val) in [
@@ -122,7 +126,19 @@ pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fbo_format_for_shaders, shader_property_updates};
+    use super::{fbo_format_for_shaders, mpv_sub_pos, shader_property_updates};
+
+    #[test]
+    fn mpv_sub_pos_maps_bottom_offset_and_controls_clearance() {
+        assert_eq!(mpv_sub_pos(5.0, 0.0), 95.0);
+        assert_eq!(mpv_sub_pos(0.0, 0.0), 100.0);
+        assert_eq!(mpv_sub_pos(100.0, 0.0), 0.0);
+        assert_eq!(mpv_sub_pos(0.0, 12.0), 88.0);
+        assert!((mpv_sub_pos(5.0, 12.0) - 83.6).abs() < 1e-9);
+        assert_eq!(mpv_sub_pos(100.0, 12.0), 0.0);
+        assert_eq!(mpv_sub_pos(-5.0, 80.0), 50.0);
+        assert_eq!(mpv_sub_pos(150.0, 80.0), 0.0);
+    }
 
     #[test]
     fn fbo_format_switches_between_rgba8_and_rgba16f() {

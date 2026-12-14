@@ -156,4 +156,91 @@ impl HostState {
         self.status = next.clone();
         Some((next, self.listener.clone(), self.showing))
     }
+
+    pub(super) fn subtitles_offset(&self) -> f64 {
+        self.desired.subtitles_offset.unwrap_or_else(|| {
+            f64::from(
+                self.config
+                    .as_ref()
+                    .map_or(5, |c| c.subtitles_offset)
+                    .min(100),
+            )
+        })
+    }
+
+    pub(super) fn apply_subtitles_position(&self) -> Option<Result<(), String>> {
+        let offset = self.subtitles_offset();
+        let clearance = self.desired.controls_clearance;
+        self.session
+            .as_ref()
+            .map(|s| s.apply_subtitles_position(offset, clearance))
+    }
+
+    pub(super) fn set_subtitles_offset(&mut self, offset: f64) -> Option<Result<(), String>> {
+        self.desired.subtitles_offset = Some(offset.clamp(0.0, 100.0));
+        self.apply_subtitles_position()
+    }
+
+    pub(super) fn set_subtitles_clearance(&mut self, clearance: f64) -> bool {
+        let clearance = clearance.clamp(0.0, 50.0);
+        if (self.desired.controls_clearance - clearance).abs() < 0.01 {
+            return false;
+        }
+        self.desired.controls_clearance = clearance;
+        matches!(self.apply_subtitles_position(), Some(Ok(())))
+    }
+
+    pub(super) fn apply_settings(&mut self, settings: &PlayerConfig) {
+        if self
+            .config
+            .as_ref()
+            .is_none_or(|prev| prev.subtitles_offset != settings.subtitles_offset)
+        {
+            self.desired.subtitles_offset = Some(f64::from(settings.subtitles_offset.min(100)));
+        }
+        self.config = Some(settings.clone());
+        if let Some(session) = self.session.as_ref() {
+            session.apply_config(settings);
+        }
+        let _ = self.apply_subtitles_position();
+    }
+
+    pub(super) fn reset_subtitles_position_on_stop(&mut self) {
+        self.desired.subtitles_offset = self
+            .config
+            .as_ref()
+            .map(|c| f64::from(c.subtitles_offset.min(100)));
+        self.desired.controls_clearance = 0.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subtitles_offset_tracks_player_tweaks_settings_changes_and_stop() {
+        let mut host = HostState::default();
+        assert_eq!(host.subtitles_offset(), 5.0);
+
+        let mut cfg = PlayerConfig::default();
+        cfg.subtitles_offset = 12;
+        host.apply_settings(&cfg);
+        assert_eq!(host.subtitles_offset(), 12.0);
+
+        let _ = host.set_subtitles_offset(24.0);
+        assert_eq!(host.subtitles_offset(), 24.0);
+
+        // Unrelated setting edit keeps the in-player offset tweak.
+        cfg.subtitles_bold = true;
+        host.apply_settings(&cfg);
+        assert_eq!(host.subtitles_offset(), 24.0);
+
+        // Stopping playback reverts to the Settings value; editing Settings overrides immediately.
+        host.reset_subtitles_position_on_stop();
+        assert_eq!(host.subtitles_offset(), 12.0);
+        cfg.subtitles_offset = 8;
+        host.apply_settings(&cfg);
+        assert_eq!(host.subtitles_offset(), 8.0);
+    }
 }

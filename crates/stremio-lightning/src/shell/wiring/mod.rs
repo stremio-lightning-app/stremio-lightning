@@ -241,6 +241,8 @@ fn wire_player(window: &MainWindow, wiring: &Wiring) {
     let w = wiring.clone();
     ui.on_step_subtitles_position(move |step| w.player_step_subtitles_position(step));
     let w = wiring.clone();
+    ui.on_set_subtitles_clearance(move |clearance| w.player_set_subtitles_clearance(clearance));
+    let w = wiring.clone();
     ui.on_select_episode(move |id| w.player_select_episode(id.to_string()));
     let w = wiring.clone();
     ui.on_select_season(move |index| w.player_select_season(index));

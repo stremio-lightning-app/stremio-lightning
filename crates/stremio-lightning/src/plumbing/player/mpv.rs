@@ -108,6 +108,11 @@ impl MpvSession {
         if let Some(cfg) = config {
             self.apply_config(cfg);
         }
+        let offset = desired
+            .subtitles_offset
+            .or_else(|| config.map(|c| f64::from(c.subtitles_offset.min(100))))
+            .unwrap_or(5.0);
+        let _ = self.apply_subtitles_position(offset, desired.controls_clearance);
         self.apply_scale(desired.scale);
         let _ = desired.volume.map(|v| self.set_prop("volume", v));
         let _ = desired.muted.map(|m| self.set_prop("mute", m));
@@ -115,6 +120,17 @@ impl MpvSession {
         if let Some(shaders) = desired.glsl_shaders.as_deref() {
             super::mpv_config::apply_shaders(&self.mpv, shaders);
         }
+    }
+
+    pub(crate) fn apply_subtitles_position(
+        &self,
+        bottom_offset: f64,
+        controls_clearance: f64,
+    ) -> Result<(), String> {
+        self.set_prop(
+            "sub-pos",
+            super::mpv_config::mpv_sub_pos(bottom_offset, controls_clearance),
+        )
     }
 
     pub(crate) fn apply_video_enhance(&self, glsl_shaders: &str) -> Result<(), String> {

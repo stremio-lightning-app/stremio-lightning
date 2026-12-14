@@ -65,6 +65,7 @@ export component PlayerScreen inherits Rectangle {
     property <bool> next-open: PlayerUi.has-next && !root.next-dismissed && root.remaining > 0 && root.remaining <= PlayerUi.next-notice;
     property <length> hud-rem: PlayerUi.pip ? 9px : root.rem-size;
     property <bool> controls-visible: root.idle < 6 || PlayerUi.menu != "" || root.drawer-open || !root.loaded-state || PlayerUi.error != "";
+    property <float> subtitles-clearance: !PlayerUi.pip && root.controls-visible && root.height > 0px ? Math.min(40.0, (7.5 * root.rem-size / root.height) * 100.0) : 0.0;
 
     function close-menus() {
         PlayerUi.menu = "";
@@ -83,6 +84,9 @@ export component PlayerScreen inherits Rectangle {
     }
 
     background: transparent;
+
+    init => { PlayerUi.set-subtitles-clearance(root.subtitles-clearance); }
+    changed subtitles-clearance => { PlayerUi.set-subtitles-clearance(root.subtitles-clearance); }
 
     idle-clock := Timer { interval: 500ms; running: root.idle < 6; triggered => { root.idle = root.idle + 1; } }
     pulse-clock := Timer { interval: 1s; running: !PlayerUi.loaded && PlayerUi.error == ""; triggered => { root.pulse = !root.pulse; } }

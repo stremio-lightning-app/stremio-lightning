@@ -17,6 +17,8 @@ pub(crate) struct DesiredSettings {
     pub(crate) muted: Option<bool>,
     pub(crate) speed: Option<f64>,
     pub(crate) glsl_shaders: Option<String>,
+    pub(crate) subtitles_offset: Option<f64>,
+    pub(crate) controls_clearance: f64,
 }
 
 impl Default for DesiredSettings {
@@ -27,6 +29,8 @@ impl Default for DesiredSettings {
             muted: None,
             speed: None,
             glsl_shaders: None,
+            subtitles_offset: None,
+            controls_clearance: 0.0,
         }
     }
 }

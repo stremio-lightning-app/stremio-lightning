@@ -11,6 +11,11 @@ impl Wiring {
     pub(crate) fn sync_live_settings(&self) {
         let view = self.app.settings().view();
         self.video.apply_settings(&view.player_config);
+        if let Some(window) = self.window.upgrade() {
+            window
+                .global::<crate::PlayerUi>()
+                .set_subtitles_position(self.video.subtitles_offset() as f32);
+        }
         self.sync_discord_enabled();
         self.gamepad.set_enabled(view.gamepad_support);
     }
