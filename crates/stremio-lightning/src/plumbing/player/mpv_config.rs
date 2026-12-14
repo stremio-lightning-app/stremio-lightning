@@ -20,6 +20,8 @@ pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<M
         // rgba8 avoids the dotted pattern rgba16f produced on OpenGL ES (RTX 3070, Windows).
         init.set_property("fbo-format", "rgba8")?;
         init.set_property("hwdec", "auto-safe")?;
+        // Keep mpv audio track selection active when no audio output device is available.
+        init.set_property("audio-fallback-to-null", "yes")?;
 
         if let Some(path) = custom_path {
             if !Path::new(path).is_file() {

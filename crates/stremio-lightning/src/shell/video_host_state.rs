@@ -22,6 +22,9 @@ pub(super) struct HostState {
     pub(super) software_gl: Option<bool>,
     pub(super) config: Option<PlayerConfig>,
     pub(super) desired: DesiredSettings,
+    pub(super) active_url: Option<String>,
+    pub(super) shaders_applied: bool,
+    pub(super) reset_session: bool,
     pub(super) pending_play: Option<(String, f64)>,
     pub(super) pending_error: Option<String>,
     pub(super) teardown_requested: bool,
@@ -53,6 +56,9 @@ impl HostState {
     pub(super) fn on_teardown(&mut self) {
         self.gl_available = false;
         self.software_gl = None;
+        self.shaders_applied = false;
+        self.reset_session = false;
+        self.active_url = None;
         drop(self.session.take());
         if let Some(listener) = self.renderer_listener.as_ref() {
             listener(false);
@@ -67,10 +73,22 @@ impl HostState {
     ) {
         if self.teardown_requested && self.pending_play.is_none() && !self.showing {
             self.teardown_requested = false;
+            self.shaders_applied = false;
+            self.reset_session = false;
             drop(self.session.take());
             return;
         }
         self.teardown_requested = false;
+        if self.reset_session {
+            self.reset_session = false;
+            self.shaders_applied = false;
+            self.status.loaded = false;
+            self.status.ended = false;
+            self.status.error.clear();
+            if let Some(old) = self.session.take() {
+                old.stop();
+            }
+        }
         if let Some((url, resume_at)) = self.pending_play.take() {
             if let Some(error) = self.start_or_load(api, weak, logs, &url, resume_at) {
                 self.pending_error = Some(format!("Can't play this stream: {error}"));
@@ -108,6 +126,11 @@ impl HostState {
         }) {
             Ok(mut created) => {
                 created.apply_desired(self.config.as_ref(), self.desired.clone());
+                self.shaders_applied = self
+                    .desired
+                    .glsl_shaders
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty());
                 let err = created.load_stream(url, resume_at).err();
                 self.session = Some(created);
                 err

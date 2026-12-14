@@ -27,6 +27,7 @@ mod video_host_state;
 pub(crate) mod view;
 pub(crate) mod windows_frame;
 pub(crate) mod winit_host;
+mod winit_wheel;
 pub(crate) mod wiring;
 
 static NEXT_SHELL_ID: AtomicU64 = AtomicU64::new(1);
@@ -189,7 +190,9 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
                     && app_min.settings().view().pause_on_minimize
                 {
                     focus_min.on_minimize_pause();
-                    let _ = video_min.set_paused(true);
+                    if !video_min.is_paused() {
+                        let _ = video_min.set_paused(true);
+                    }
                 }
             },
         );
