@@ -1,6 +1,6 @@
 //! Player audio and subtitle track synchronization, language browsing, and style steppers.
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::Wiring;
 use crate::screens::player::{
@@ -285,4 +285,12 @@ impl Wiring {
         let next = (current + f64::from(step) * 0.1).clamp(-60.0, 60.0);
         let _ = self.video.set_subtitles_delay(next);
     }
+}
+
+pub(super) fn selected_track_index(tracks: &ModelRc<crate::PlayerTrack>) -> i32 {
+    tracks
+        .iter()
+        .position(|track| track.selected)
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(-1)
 }

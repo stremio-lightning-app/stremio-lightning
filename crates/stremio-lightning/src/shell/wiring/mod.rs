@@ -228,6 +228,7 @@ fn wire_player(window: &MainWindow, wiring: &Wiring) {
     ui.on_cycle_scale(move || w.player_cycle_scale());
     let w = wiring.clone();
     ui.on_select_audio(move |id| w.player_select_audio(id.to_string()));
+    ui.on_selected_track_index(|tracks| player_tracks::selected_track_index(&tracks));
     let w = wiring.clone();
     ui.on_choose_subtitles(move |id| w.player_choose_subtitles(id.to_string()));
     let w = wiring.clone();

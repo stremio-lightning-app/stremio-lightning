@@ -229,3 +229,63 @@ fn skip_panel_navigates_chips_fields_submit_and_closes_on_escape() {
     tap(window, Key::Escape.into());
     assert_eq!(player_ui.get_menu().as_str(), "");
 }
+
+fn audio_tracks_model(selected: &str) -> ModelRc<PlayerTrack> {
+    let rows = [("1", "English"), ("2", "Español"), ("3", "Deutsch")];
+    ModelRc::new(VecModel::from(
+        rows.into_iter()
+            .map(|(id, lang)| PlayerTrack {
+                id: id.into(),
+                title: format!("{lang} Audio").into(),
+                language: lang.into(),
+                selected: id == selected,
+                origin: Default::default(),
+                external: false,
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+#[test]
+fn audio_tracks_navigation_starts_from_selected_track() {
+    i_slint_backend_testing::init_integration_test_with_mock_time();
+    let booted = stremio_lightning::boot(temp_dir("audio")).expect("app boots");
+    let window = &booted.window;
+    setup_window(window);
+    let player_ui = window.global::<PlayerUi>();
+    let picked = Rc::new(RefCell::new(None::<String>));
+    let pk = Rc::clone(&picked);
+    player_ui.on_select_audio(move |id| *pk.borrow_mut() = Some(id.to_string()));
+    let reopen = |selected: &str| {
+        player_ui.set_audio_tracks(audio_tracks_model(selected));
+        player_ui.set_menu(String::new().into());
+        ui_driver::pump(Duration::from_millis(40));
+        player_ui.set_menu("audio".into());
+        ui_driver::pump(Duration::from_millis(40));
+    };
+
+    reopen("1");
+    click_label(window, "Español");
+    assert_eq!(picked.borrow().as_deref(), Some("2"));
+
+    reopen("2");
+    tap(window, Key::DownArrow.into());
+    tap(window, Key::Return.into());
+    assert_eq!(picked.borrow().as_deref(), Some("3"));
+
+    player_ui.set_audio_tracks(audio_tracks_model("3"));
+    tap(window, Key::Escape.into());
+    assert_eq!(player_ui.get_menu().as_str(), "");
+    player_ui.set_menu("audio".into());
+    ui_driver::pump(Duration::from_millis(40));
+    tap(window, Key::UpArrow.into());
+    tap(window, Key::UpArrow.into());
+    tap(window, " ".into());
+    assert_eq!(picked.borrow().as_deref(), Some("1"));
+
+    *picked.borrow_mut() = None;
+    reopen("");
+    tap(window, Key::DownArrow.into());
+    tap(window, Key::Return.into());
+    assert_eq!(picked.borrow().as_deref(), Some("1"));
+}
