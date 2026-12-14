@@ -74,6 +74,17 @@ impl Wiring {
             window.global::<ModsUi>().set_software_gl(is_software);
         }
     }
+
+    pub(crate) fn pause_on_minimize(&self) {
+        if self.window.upgrade().is_some_and(|w| w.get_playing())
+            && self.app.settings().view().pause_on_minimize
+        {
+            self.focus_playback.on_minimize_pause();
+            if !self.video.is_paused() {
+                let _ = self.video.set_paused(true);
+            }
+        }
+    }
 }
 
 pub(super) fn active_screen_of(window: &MainWindow) -> ActiveScreen {

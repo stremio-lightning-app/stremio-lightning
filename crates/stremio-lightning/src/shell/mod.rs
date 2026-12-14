@@ -29,6 +29,7 @@ pub(crate) mod windows_frame;
 pub(crate) mod winit_host;
 mod winit_wheel;
 pub(crate) mod wiring;
+mod x11_minimize;
 
 static NEXT_SHELL_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -75,6 +76,12 @@ fn dispatch_settings_sync(id: u64) {
 pub(crate) fn dispatch_deep_links(id: u64, window: &MainWindow, targets: &[String]) {
     if let Some(wiring) = lookup_shell(id) {
         deep_link::handle_targets(window, &wiring, targets);
+    }
+}
+
+pub(super) fn dispatch_minimize_pause(id: u64) {
+    if let Some(wiring) = lookup_shell(id) {
+        wiring.pause_on_minimize();
     }
 }
 
@@ -160,15 +167,12 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         let win_focus = window.as_weak();
         let pip_focus = pip.clone();
         let focus_ctrl = focus_playback.clone();
-        let app_min = app.clone();
-        let video_min = video.clone();
-        let win_min = window.as_weak();
-        let focus_min = focus_playback.clone();
         let bounds = winit_host::install(
             window,
             app.clone(),
             pip.clone(),
             focused,
+            shell_id,
             move |focused, was_focused| {
                 let effects = focus_ctrl.on_focus_change(focus_playback::FocusContext {
                     focused,
@@ -185,14 +189,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
                     let _ = video_focus.set_paused(paused);
                 }
             },
-            move || {
-                if win_min.upgrade().is_some_and(|w| w.get_playing())
-                    && app_min.settings().view().pause_on_minimize
-                {
-                    focus_min.on_minimize_pause();
-                    let _ = video_min.set_paused(true);
-                }
-            },
+            move || dispatch_minimize_pause(shell_id),
         );
         gamepad::register_bounds(bounds);
     }

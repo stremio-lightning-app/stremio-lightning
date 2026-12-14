@@ -126,13 +126,13 @@ impl VideoPlayer {
         host.teardown_requested = false;
         host.pending_play = None;
         host.pending_reload = None;
-        host.last_external_sub = None;
+        host.external_subs.clear();
         host.active_url = Some(url.to_owned());
         if !self.events.running() {
             self.events.restart();
         }
         if let Some(session) = host.session.as_mut() {
-            return session.load_stream(url, resume_at);
+            return session.load_stream(url, resume_at, None);
         }
         host.pending_play = Some((url.to_owned(), resume_at));
         drop(host);
@@ -147,8 +147,7 @@ impl VideoPlayer {
         host.pending_play = None;
         host.pending_reload = None;
         host.active_url = None;
-        host.last_external_sub = None;
-        host.shaders_applied = false;
+        host.external_subs.clear();
         host.showing = false;
         self.events.stop();
         let needs_teardown = host.session.as_ref().is_some_and(|s| {
@@ -174,10 +173,13 @@ impl VideoPlayer {
     }
 
     pub(crate) fn set_paused(&self, paused: bool) -> Result<(), String> {
-        if let Some(reload) = self.state.borrow_mut().pending_reload.as_mut() {
+        let mut host = self.state.borrow_mut();
+        if let Some(reload) = host.pending_reload.as_mut() {
             reload.restore.paused = paused;
         }
-        self.with_session(|s| s.set_prop("pause", paused))
+        let session = host.session.as_mut().ok_or(UNAVAILABLE)?;
+        session.set_pending_paused(paused);
+        session.set_prop("pause", paused)
     }
     pub(crate) fn seek(&self, time: f64) -> Result<(), String> {
         let seconds = format!("{time:.3}");
@@ -199,8 +201,12 @@ impl VideoPlayer {
         self.with_session(|s| s.set_prop("sid", id.unwrap_or("no")))
     }
     pub(crate) fn add_subtitles(&self, url: &str, title: &str, lang: &str) -> Result<(), String> {
-        self.state.borrow_mut().last_external_sub =
-            Some((url.to_owned(), title.to_owned(), lang.to_owned()));
+        {
+            let mut host = self.state.borrow_mut();
+            host.external_subs.retain(|(u, _, _)| u != url);
+            host.external_subs
+                .push((url.to_owned(), title.to_owned(), lang.to_owned()));
+        }
         self.with_session(|s| s.add_subtitles(url, title, lang))
     }
     pub(crate) fn set_subtitles_scale(&self, v: f64) -> Result<(), String> {
@@ -250,6 +256,7 @@ impl VideoPlayer {
         }
         if let Some(session) = host.session.as_ref() {
             let _ = session.apply_video_enhance(&shaders);
+            host.shaders_applied = false;
         }
     }
 

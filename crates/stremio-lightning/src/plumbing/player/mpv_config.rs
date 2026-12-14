@@ -145,7 +145,8 @@ pub(super) fn apply_restore(mpv: &Mpv, restore: StreamRestore) {
         let _ = mpv.set_property("aid", aid);
     }
     if let Some((url, title, lang)) = restore.external_sub.as_ref() {
-        let _ = mpv.command("sub-add", &[url, "select", title, lang]);
+        let args = super::sub_add_arguments(url, title, lang);
+        let _ = mpv.command("sub-add", &args);
     } else if let Some(sid) = restore.sub_id.as_deref() {
         let _ = mpv.set_property("sid", sid);
     }

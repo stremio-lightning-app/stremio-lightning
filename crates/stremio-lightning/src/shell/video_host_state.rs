@@ -24,7 +24,7 @@ pub(super) struct HostState {
     pub(super) config: Option<PlayerConfig>,
     pub(super) desired: DesiredSettings,
     pub(super) active_url: Option<String>,
-    pub(super) last_external_sub: Option<(String, String, String)>,
+    pub(super) external_subs: Vec<(String, String, String)>,
     pub(super) shaders_applied: bool,
     pub(super) pending_play: Option<(String, f64)>,
     pub(super) pending_reload: Option<ReloadRequest>,
@@ -64,6 +64,10 @@ impl HostState {
     pub(super) fn on_teardown(&mut self) {
         self.gl_available = false;
         self.software_gl = None;
+        self.shaders_applied = false;
+        self.pending_reload = None;
+        self.active_url = None;
+        self.external_subs.clear();
         drop(self.session.take());
         if let Some(listener) = self.renderer_listener.as_ref() {
             listener(false);
@@ -109,9 +113,9 @@ impl HostState {
         resume_at: f64,
     ) -> Option<String> {
         if let Some(existing) = self.session.as_mut() {
-            return existing.load_stream(url, resume_at).err();
+            return existing.load_stream(url, resume_at, None).err();
         }
-        self.open_and_load(api, weak, logs, url, resume_at, StreamRestore::default())
+        self.open_and_load(api, weak, logs, url, resume_at, None)
     }
 
     fn rebuild_session(
@@ -134,7 +138,7 @@ impl HostState {
             logs,
             &reload.url,
             reload.resume_at,
-            reload.restore,
+            Some(reload.restore),
         )
     }
 
@@ -145,7 +149,7 @@ impl HostState {
         logs: &Logs,
         url: &str,
         resume_at: f64,
-        restore: StreamRestore,
+        restore: Option<StreamRestore>,
     ) -> Option<String> {
         let GraphicsAPI::NativeOpenGL { get_proc_address } = api else {
             return Some(UNAVAILABLE.to_owned());
@@ -165,7 +169,7 @@ impl HostState {
                     .glsl_shaders
                     .as_deref()
                     .is_some_and(|s| !s.is_empty());
-                let err = created.load_stream_restoring(url, resume_at, restore).err();
+                let err = created.load_stream(url, resume_at, restore).err();
                 self.session = Some(created);
                 err
             }
@@ -184,40 +188,46 @@ impl HostState {
             .and_then(|s| s.is_paused())
             .or(self.status.paused)
             .unwrap_or(false);
-        let audio_id = self
-            .status
-            .audio
-            .iter()
-            .find(|t| t.selected)
-            .map(|t| t.id.clone());
-        let external_selected = self
-            .status
-            .subtitles
-            .iter()
-            .any(|t| t.selected && t.external);
-        let sub_id = (!external_selected)
-            .then(|| {
-                self.status
-                    .subtitles
+        let restore = if self.status.loaded {
+            let audio_id = self
+                .status
+                .audio
+                .iter()
+                .find(|t| t.selected)
+                .map(|t| t.id.clone());
+            let selected_sub = self.status.subtitles.iter().find(|t| t.selected);
+            let external_sub = selected_sub.filter(|t| t.external).and_then(|track| {
+                self.external_subs
                     .iter()
-                    .find(|t| t.selected && !t.external)
-                    .map(|t| t.id.clone())
-            })
-            .flatten();
-        Some(ReloadRequest {
-            url,
-            resume_at: self.status.time.unwrap_or(0.0),
-            restore: StreamRestore {
+                    .rev()
+                    .find(|(_, title, lang)| title == &track.title && lang == &track.language)
+                    .or_else(|| self.external_subs.last())
+                    .cloned()
+            });
+            let sub_id = match selected_sub {
+                Some(track) if track.external && external_sub.is_some() => None,
+                Some(track) => Some(track.id.clone()),
+                None => Some("no".to_owned()),
+            };
+            StreamRestore {
                 paused,
                 audio_id,
                 sub_id,
-                external_sub: external_selected
-                    .then(|| self.last_external_sub.clone())
-                    .flatten(),
+                external_sub,
                 sub_scale: Some(self.status.subtitles_scale),
                 sub_delay: Some(self.status.subtitles_delay),
                 sub_pos: Some(self.status.subtitles_position),
-            },
+            }
+        } else {
+            StreamRestore {
+                paused,
+                ..StreamRestore::default()
+            }
+        };
+        Some(ReloadRequest {
+            url,
+            resume_at: self.status.time.unwrap_or(0.0),
+            restore,
         })
     }
 
