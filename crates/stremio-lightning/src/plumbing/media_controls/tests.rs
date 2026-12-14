@@ -1,0 +1,270 @@
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use super::*;
+
+#[derive(Clone, Debug, PartialEq)]
+enum SpyEvent {
+    Metadata(MediaMetadata),
+    Playback(PlaybackStatus, TimelineState),
+    Capabilities(MediaCapabilities),
+    Volume(f64),
+    Clear,
+}
+
+#[derive(Clone, Default)]
+struct SpyBackend {
+    events: Arc<Mutex<Vec<SpyEvent>>>,
+}
+
+impl SpyBackend {
+    fn take(&self) -> Vec<SpyEvent> {
+        std::mem::take(&mut *self.events.lock().unwrap())
+    }
+}
+
+impl MediaControlsBackend for SpyBackend {
+    fn set_metadata(&mut self, metadata: &MediaMetadata) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(SpyEvent::Metadata(metadata.clone()));
+    }
+
+    fn set_playback(&mut self, status: PlaybackStatus, timeline: TimelineState) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(SpyEvent::Playback(status, timeline));
+    }
+
+    fn set_capabilities(&mut self, capabilities: MediaCapabilities) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(SpyEvent::Capabilities(capabilities));
+    }
+
+    fn set_volume(&mut self, volume: f64) {
+        self.events.lock().unwrap().push(SpyEvent::Volume(volume));
+    }
+
+    fn clear(&mut self) {
+        self.events.lock().unwrap().push(SpyEvent::Clear);
+    }
+}
+
+fn sample_input(title: &str, status: PlaybackStatus, pos: f64) -> MediaSessionInput {
+    MediaSessionInput {
+        metadata: MediaMetadata {
+            title: title.to_owned(),
+            artist: Some("Severance".to_owned()),
+            album: None,
+            artwork_url: Some("https://img.example/poster.jpg".to_owned()),
+        },
+        status,
+        position_secs: pos,
+        duration_secs: Some(3600.0),
+        rate: 1.0,
+        capabilities: MediaCapabilities {
+            can_go_next: true,
+            can_go_previous: true,
+            can_seek: true,
+        },
+        volume: Some(0.8),
+        explicit_seek: false,
+    }
+}
+
+#[test]
+fn metadata_and_artwork_follow_stremio_web_and_spoiler_safe_rules() {
+    let art = resolve_artwork_url(
+        Some("https://img.example/poster.jpg"),
+        Some("https://img.example/bg.jpg"),
+        Some("https://img.example/logo.png"),
+    );
+    assert_eq!(art.as_deref(), Some("https://img.example/poster.jpg"));
+    assert_eq!(
+        resolve_artwork_url(None, Some("https://img.example/bg.jpg"), Some("https://img.example/logo.png")).as_deref(),
+        Some("https://img.example/bg.jpg")
+    );
+    assert_eq!(
+        resolve_artwork_url(Some(""), Some("file:///local.png"), Some("https://img.example/logo.png")).as_deref(),
+        Some("https://img.example/logo.png")
+    );
+    assert_eq!(resolve_artwork_url(None, None, None), None);
+
+    let ep = format_metadata("Severance", Some("Good News About Hell"), Some((1, 1)), art.clone());
+    assert_eq!(ep.title, "Good News About Hell (1x1)");
+    assert_eq!(ep.artist.as_deref(), Some("Severance"));
+
+    let ep_untitled = format_metadata("Severance", Some("   "), Some((2, 4)), None);
+    assert_eq!(ep_untitled.title, "2x4");
+    assert_eq!(ep_untitled.artist.as_deref(), Some("Severance"));
+
+    let special = format_metadata("Doctor Who", Some("The Star Beast"), Some((0, 1)), None);
+    assert_eq!(special.title, "The Star Beast (SPECIAL 1)");
+    assert_eq!(special.artist.as_deref(), Some("Doctor Who"));
+
+    let special_untitled = format_metadata("Doctor Who", None, Some((0, 3)), None);
+    assert_eq!(special_untitled.title, "SPECIAL 3");
+
+    let film = format_metadata("Dune: Part Two", Some("Ignored"), None, art);
+    assert_eq!(film.title, "Dune: Part Two");
+    assert_eq!(film.artist, None);
+}
+
+#[test]
+fn lifecycle_activates_paused_switches_episodes_without_clear_and_clears_once() {
+    let spy = SpyBackend::default();
+    let svc = MediaControlsService::with_backend(spy.clone());
+    let t0 = Instant::now();
+
+    // Opening Video publishes metadata immediately as Paused while loading.
+    svc.update_at(sample_input("Pilot (1x1)", PlaybackStatus::Paused, 0.0), t0);
+    svc.flush();
+    let events = spy.take();
+    assert_eq!(events.len(), 4);
+    assert!(matches!(events[0], SpyEvent::Metadata(ref m) if m.title == "Pilot (1x1)"));
+    assert!(matches!(events[1], SpyEvent::Capabilities(_)));
+    assert!(matches!(events[2], SpyEvent::Playback(PlaybackStatus::Paused, _)));
+    assert!(matches!(events[3], SpyEvent::Volume(v) if (v - 0.8).abs() < 1e-6));
+
+    // Switching Episodes updates metadata & playback without calling clear() in between.
+    svc.update_at(
+        sample_input("Half Loop (1x2)", PlaybackStatus::Paused, 0.0),
+        t0 + Duration::from_secs(1),
+    );
+    svc.flush();
+    let events = spy.take();
+    assert!(!events.iter().any(|e| matches!(e, SpyEvent::Clear)));
+    assert!(events.iter().any(|e| matches!(e, SpyEvent::Metadata(m) if m.title == "Half Loop (1x2)")));
+    assert!(events.iter().any(|e| matches!(e, SpyEvent::Playback(PlaybackStatus::Paused, _))));
+
+    // Clearing deactivates once; repeated clears are no-ops.
+    svc.clear();
+    svc.clear();
+    svc.flush();
+    assert_eq!(spy.take(), vec![SpyEvent::Clear]);
+}
+
+#[test]
+fn timeline_throttling_interpolates_clock_and_syncs_speed_drift_seek_and_duration() {
+    let spy = SpyBackend::default();
+    let svc = MediaControlsService::with_backend(spy.clone());
+    let t0 = Instant::now();
+
+    svc.update_at(sample_input("Pilot (1x1)", PlaybackStatus::Playing, 10.0), t0);
+    svc.flush();
+    let _ = spy.take();
+
+    // Steady playback ticks within <= 2.0s drift must be throttled out.
+    svc.update_at(
+        sample_input("Pilot (1x1)", PlaybackStatus::Playing, 11.0),
+        t0 + Duration::from_secs(1),
+    );
+    svc.update_at(
+        sample_input("Pilot (1x1)", PlaybackStatus::Playing, 12.5),
+        t0 + Duration::from_secs(2),
+    );
+    svc.flush();
+    assert!(spy.take().is_empty());
+
+    // Speed change to 2.0x pushes immediately and updates interpolation rate.
+    let mut fast = sample_input("Pilot (1x1)", PlaybackStatus::Playing, 13.0);
+    fast.rate = 2.0;
+    svc.update_at(fast.clone(), t0 + Duration::from_secs(3));
+    svc.flush();
+    assert_eq!(
+        spy.take(),
+        vec![SpyEvent::Playback(
+            PlaybackStatus::Playing,
+            TimelineState {
+                position_secs: 13.0,
+                duration_secs: Some(3600.0),
+                rate: 2.0,
+            }
+        )]
+    );
+
+    // 2s later at 2.0x -> expected 17.0s, actual 17.0s -> no push.
+    fast.position_secs = 17.0;
+    svc.update_at(fast.clone(), t0 + Duration::from_secs(5));
+    svc.flush();
+    assert!(spy.take().is_empty());
+
+    // Drift > 2.0s from interpolated clock pushes immediately.
+    fast.position_secs = 30.0;
+    svc.update_at(fast.clone(), t0 + Duration::from_secs(6));
+    svc.flush();
+    assert_eq!(spy.take().len(), 1);
+
+    // Explicit seek pushes even when delta is tiny (< 2.0s).
+    let mut seeked = fast.clone();
+    seeked.position_secs = 30.5;
+    seeked.explicit_seek = true;
+    svc.update_at(seeked, t0 + Duration::from_secs(6));
+    svc.flush();
+    assert_eq!(spy.take().len(), 1);
+
+    // Duration change pushes immediately.
+    let mut dur_changed = fast;
+    dur_changed.position_secs = 32.5;
+    dur_changed.duration_secs = Some(4000.0);
+    svc.update_at(dur_changed, t0 + Duration::from_secs(7));
+    svc.flush();
+    assert_eq!(spy.take().len(), 1);
+}
+
+#[test]
+fn capabilities_volume_and_command_routing_work_as_expected() {
+    let spy = SpyBackend::default();
+    let svc = MediaControlsService::with_backend(spy.clone());
+    let t0 = Instant::now();
+
+    let mut input = sample_input("Pilot (1x1)", PlaybackStatus::Playing, 0.0);
+    svc.update_at(input.clone(), t0);
+    svc.flush();
+    let _ = spy.take();
+
+    // Changing only capabilities emits Capabilities without re-emitting metadata or volume.
+    input.capabilities.can_go_next = false;
+    svc.update_at(input.clone(), t0 + Duration::from_millis(200));
+    svc.flush();
+    assert_eq!(
+        spy.take(),
+        vec![SpyEvent::Capabilities(MediaCapabilities {
+            can_go_next: false,
+            can_go_previous: true,
+            can_seek: true,
+        })]
+    );
+
+    // Changing only volume emits Volume.
+    input.volume = Some(0.5);
+    svc.update_at(input, t0 + Duration::from_millis(400));
+    svc.flush();
+    assert_eq!(spy.take(), vec![SpyEvent::Volume(0.5)]);
+
+    // Command handler routes every MediaCommand variant cleanly.
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let sink = received.clone();
+    let handler: CommandHandler = Arc::new(move |cmd| sink.lock().unwrap().push(cmd));
+    let expected = vec![
+        MediaCommand::Play,
+        MediaCommand::Pause,
+        MediaCommand::PlayPause,
+        MediaCommand::Stop,
+        MediaCommand::Seek(42.5),
+        MediaCommand::SeekBy(-10.0),
+        MediaCommand::Next,
+        MediaCommand::Previous,
+        MediaCommand::SetVolume(0.75),
+        MediaCommand::Raise,
+        MediaCommand::Quit,
+    ];
+    for &cmd in &expected {
+        handler(cmd);
+    }
+    assert_eq!(*received.lock().unwrap(), expected);
+}

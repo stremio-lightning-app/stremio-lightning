@@ -140,6 +140,31 @@ pub(crate) fn picked_label(videos: &[Video], picked: &str) -> Option<String> {
     })
 }
 
+/// Resolves the Previous Video for `video_id`, mirroring `Next Video` symmetrically:
+/// skips unreleased Videos, steps back from the first Episode of Season N (N > 1) to the last
+/// released Episode of the preceding numbered Season, keeps Season 0 (Specials) separate from
+/// numbered Seasons, and returns `None` for films and S1E1.
+pub(crate) fn previous_video<'a>(
+    videos: &'a [Video],
+    video_id: &str,
+    now: &DateTime<Utc>,
+) -> Option<&'a Video> {
+    let position = videos.iter().position(|video| video.id == video_id)?;
+    let cur_season = videos[position].series_info.as_ref()?.season;
+    videos[..position].iter().rev().find(|candidate| {
+        let Some(info) = candidate.series_info.as_ref() else {
+            return false;
+        };
+        let season_ok = if cur_season == 0 {
+            info.season == 0
+        } else {
+            info.season != 0
+        };
+        let released = candidate.released.as_ref().is_none_or(|date| date <= now);
+        season_ok && released
+    })
+}
+
 /// Blurs thumbnails of unwatched Episodes when the `hide_spoilers` preference is enabled.
 pub(crate) fn apply_spoiler_blur(episodes: &mut [Episode], hide_spoilers: bool) {
     if !hide_spoilers {
@@ -170,77 +195,5 @@ pub(crate) fn season_all_watched(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn video(id: &str, season: u32, episode: u32, title: &str) -> Video {
-        Video {
-            id: id.to_owned(),
-            title: title.to_owned(),
-            released: None,
-            overview: None,
-            thumbnail: None,
-            streams: vec![],
-            series_info: Some(SeriesInfo { season, episode }),
-            epg_info: None,
-            trailer_streams: vec![],
-        }
-    }
-
-    fn film(id: &str, title: &str) -> Video {
-        Video {
-            series_info: None,
-            ..video(id, 0, 0, title)
-        }
-    }
-
-    #[test]
-    fn seasons_order_and_default_selection() {
-        let vs = [
-            video("a", 1, 1, "Pilot"),
-            video("b", 1, 2, "Second"),
-            video("c", 2, 1, "Next year"),
-            video("s", 0, 1, "Bonus"),
-        ];
-        let listed: Vec<_> = seasons(&vs)
-            .into_iter()
-            .map(|s| (s.number, s.label))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                (1, "Season 1".into()),
-                (2, "Season 2".into()),
-                (0, "Special".into())
-            ]
-        );
-        assert_eq!(default_season(&vs, Some("c")), Some(2));
-        assert_eq!(
-            default_season(&[video("s", 0, 1, "B"), video("a", 1, 1, "P")], None),
-            Some(1)
-        );
-        assert_eq!(default_season(&[video("s", 0, 1, "B")], None), Some(0));
-    }
-
-    #[test]
-    fn episode_labels_and_picked_labels_use_special_for_season_zero() {
-        let vs = [
-            video("a", 1, 2, "Second"),
-            video("s", 0, 3, "Bonus"),
-            film("m", "A film"),
-        ];
-        let ep = &episodes_for_season(&vs, 1, None, None, None)[0];
-        assert_eq!(
-            (ep.id.as_str(), ep.label.as_str(), ep.title.as_str()),
-            ("a", "S1E2", "2. Second")
-        );
-        assert_eq!(
-            episodes_for_season(&vs, 0, None, None, None)[0].label,
-            "SPECIAL 3"
-        );
-        assert_eq!(picked_label(&vs, "a"), Some("S1E2 Second".into()));
-        assert_eq!(picked_label(&vs, "s"), Some("SPECIAL 3 Bonus".into()));
-        assert_eq!(picked_label(&vs, "m"), Some("A film".into()));
-        assert_eq!(picked_label(&vs, "gone"), None);
-    }
-}
+#[path = "videos_tests.rs"]
+mod tests;

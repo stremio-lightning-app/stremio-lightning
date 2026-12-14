@@ -1,14 +1,48 @@
 //! Core playback control and video-switching action dispatchers for the Player screen.
 
+use chrono::Utc;
 use stremio_core::constants::SUBTITLES_RESOURCE_NAME;
+use stremio_core::models::common::Loadable;
 use stremio_core::models::player::{Player, Selected as PlayerSelected, VideoParams};
 use stremio_core::runtime::msg::{Action, ActionLoad, ActionPlayer};
 use stremio_core::runtime::RuntimeAction;
 use stremio_core::types::addon::{ResourcePath, ResourceRequest};
 use stremio_core::types::library::LibraryItem;
 use stremio_core::types::player::VideoScale;
+use stremio_core::types::resource::MetaItem;
 
-use crate::app::{AppModelField, AppRuntime};
+use crate::app::{AppModel, AppModelField, AppRuntime};
+use crate::screens::videos;
+
+pub(super) fn resolved_meta(model: &AppModel) -> Option<&MetaItem> {
+    let selected_meta_id = model
+        .player
+        .selected
+        .as_ref()
+        .and_then(|s| s.meta_request.as_ref())
+        .map(|r| r.path.id.as_str());
+    model
+        .player
+        .meta_item
+        .as_ref()
+        .and_then(|item| item.content.as_ref())
+        .and_then(|content| match content {
+            Loadable::Ready(meta) => Some(meta),
+            _ => None,
+        })
+        .or_else(|| {
+            crate::screens::details::meta_item(&model.meta_details).filter(|item| {
+                selected_meta_id.is_none() || Some(item.preview.id.as_str()) == selected_meta_id
+            })
+        })
+}
+
+/// Resolves the Previous Video id for `video_id` within `meta`, skipping live broadcasts.
+pub(crate) fn previous_video_id(meta: Option<&MetaItem>, video_id: Option<&str>) -> Option<String> {
+    let meta = meta.filter(|m| !m.is_live())?;
+    let video_id = video_id?;
+    videos::previous_video(&meta.videos, video_id, &Utc::now()).map(|v| v.id.clone())
+}
 
 fn request_for(request: &ResourceRequest, video_id: &str) -> ResourceRequest {
     ResourceRequest {
@@ -70,6 +104,23 @@ pub(crate) fn next(runtime: &AppRuntime) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Steps back to the resolved Previous Video using `load_video`.
+pub(crate) fn previous(runtime: &AppRuntime) -> Result<(), String> {
+    let model = runtime
+        .model()
+        .map_err(|_| "the app state is not available".to_owned())?;
+    let video_id = model
+        .player
+        .selected
+        .as_ref()
+        .and_then(|s| s.stream_request.as_ref())
+        .map(|r| r.path.id.as_str());
+    let prev_id = previous_video_id(resolved_meta(&model), video_id)
+        .ok_or_else(|| "there is no previous Video".to_owned())?;
+    drop(model);
+    load_video(runtime, &prev_id)
 }
 
 /// Switches playback to `video_id` from the player's side drawer.

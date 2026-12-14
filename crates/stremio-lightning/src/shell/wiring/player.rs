@@ -90,6 +90,7 @@ impl Wiring {
 
         self.sync_skip_on_tick(&window, status.loaded, time, duration);
         self.update_discord_playback(&status);
+        self.update_media_controls_playback(&status);
 
         if status.paused.is_some() && status.paused != was_paused {
             if status.paused == Some(false) {
@@ -130,6 +131,7 @@ impl Wiring {
         let upgraded = self.window.upgrade();
         self.clear_skip(upgraded.as_ref(), true);
         self.clear_discord();
+        self.clear_media_controls();
         if let Some(window) = upgraded {
             window.global::<PlayerUi>().set_error("".into());
             window.set_playing(false);
@@ -147,12 +149,17 @@ impl Wiring {
         let _ = player::next(self.app.runtime());
     }
 
+    pub(super) fn player_play_previous(&self) {
+        let _ = player::previous(self.app.runtime());
+    }
+
     pub(super) fn player_seek(&self, time: f32) {
         let time = f64::from(time);
         let _ = self.video.seek(time);
         let duration = self.playback.lock().unwrap().duration;
         self.playback.lock().unwrap().sent_time = time;
         player::seek(self.app.runtime(), time, duration, "mpv".to_owned());
+        self.notify_media_controls_seek(time);
     }
 
     pub(super) fn player_seek_by(&self, offset: f32) {
@@ -203,9 +210,11 @@ impl Wiring {
             self.player_exit_pip();
             self.video.show(false);
             self.clear_discord();
+            self.clear_media_controls();
             *self.player_attempted.lock().unwrap() = None;
             return;
         }
+        self.sync_media_controls_stream(&data);
         if !should_open(
             &data.key,
             &self.player_loaded.lock().unwrap(),
@@ -264,6 +273,7 @@ impl Wiring {
             Err(message) => {
                 *self.player_attempted.lock().unwrap() = Some(data.key.clone());
                 self.player_exit_pip();
+                self.clear_media_controls();
                 let _ = self.window.upgrade_in_event_loop(move |window| {
                     window
                         .global::<PlayerUi>()
