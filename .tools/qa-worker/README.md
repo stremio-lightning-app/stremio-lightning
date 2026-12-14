@@ -35,7 +35,7 @@ Cloudflare Worker + Workers KV viewer for QA test reports. Renders uploaded Mark
 
 ## Move items across columns (for coding agents, GitHub, or humans)
 
-- **From GitHub:** opening an issue that includes the card link (`/r/<id>#<item-id>`) triggers `.github/workflows/qa-issue-sync.yml` to move that card to **Fixing** and link the issue.
+- **From GitHub:** opening an issue that includes the card link (`/r/<id>#<item-id>`) triggers `.github/workflows/qa-issue-sync.yml` (using the `QA_API_TOKEN` repository secret and optional `QA_WORKER_URL` variable) to move that card to **Fixing** and link the issue.
 - **In the browser:** drag a card to another column (or pick a column in the slide-over drawer). The browser asks once for `QA_API_TOKEN` and saves it locally.
 - **From a coding agent after pushing a fix:**
   ```sh

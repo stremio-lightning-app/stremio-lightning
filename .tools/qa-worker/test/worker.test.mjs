@@ -187,37 +187,7 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
     }
   }
 
-  const pageScripts = [...pageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-  const makeEl = () => ({
-    innerHTML: "",
-    textContent: "",
-    classList: { toggle() {}, add() {}, remove() {} },
-    addEventListener() {},
-    querySelectorAll: () => [],
-  });
-  const byId = new Map();
-  const windowListeners = new Map();
-  const sandbox = {
-    localStorage: { getItem: () => null, setItem() {} },
-    matchMedia: () => ({ matches: false }),
-    location: { origin: "https://qa.example", pathname: `/r/${created.id}`, hash: "" },
-    history: { replaceState() {} },
-    document: {
-      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
-      getElementById: (id) => byId.get(id) || byId.set(id, makeEl()).get(id),
-      querySelectorAll: () => [],
-    },
-    window: {
-      addEventListener(type, fn) {
-        windowListeners.set(type, fn);
-      },
-    },
-    encodeURIComponent,
-    decodeURIComponent,
-    setTimeout,
-  };
-  vm.createContext(sandbox);
-  for (const s of pageScripts) vm.runInContext(s, sandbox);
+  const { byId, sandbox } = runHtmlInVm(pageHtml, `/r/${created.id}`);
   assert.equal(byId.get("tally").innerHTML, "<span>1 to fix</span><span>1 passed</span>");
   assert.match(byId.get("view-root").innerHTML, /data-col="fixing"/);
   assert.equal(sandbox.mediaUrl("https://cdn.example/a.mp4"), "https://cdn.example/a.mp4");
@@ -227,15 +197,17 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   const reportJson = await (await worker.fetch(new Request(created.apiUrl), env)).json();
   const itemId = reportJson.items[0].id;
 
-  const badUrlPatch = await worker.fetch(
-    new Request(`https://qa.example/api/reports/${created.id}/items/${itemId}`, {
-      method: "PATCH",
-      headers: { Authorization: "Bearer secret-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ column: "fixing", issueUrl: "javascript:alert(1)" }),
-    }),
-    env,
-  );
-  assert.equal(badUrlPatch.status, 400);
+  for (const badIssueUrl of ["javascript:alert(1)", "https://"]) {
+    const badUrlPatch = await worker.fetch(
+      new Request(`https://qa.example/api/reports/${created.id}/items/${itemId}`, {
+        method: "PATCH",
+        headers: { Authorization: "Bearer secret-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ column: "fixing", issueUrl: badIssueUrl }),
+      }),
+      env,
+    );
+    assert.equal(badUrlPatch.status, 400);
+  }
 
   let foreignFetchCalled = false;
   const ignoredSync = await syncQaIssue({
@@ -265,40 +237,12 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   assert.equal(synced.summary.fixing, 1);
 
   const updatedPageHtml = await (await worker.fetch(new Request(created.url), env)).text();
-  const updatedById = new Map();
-  const updatedSandbox = {
-    ...sandbox,
-    location: { origin: "https://qa.example", pathname: `/r/${created.id}`, hash: `#${itemId}` },
-    document: {
-      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
-      getElementById: (id) => updatedById.get(id) || updatedById.set(id, makeEl()).get(id),
-      querySelectorAll: () => [],
-    },
-    window: { addEventListener() {} },
-  };
-  vm.createContext(updatedSandbox);
-  for (const [, s] of updatedPageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
-    vm.runInContext(s, updatedSandbox);
-  }
+  const { byId: updatedById } = runHtmlInVm(updatedPageHtml, `/r/${created.id}`, `#${itemId}`);
   assert.equal(updatedById.get("tally").innerHTML, "<span>0 to fix</span><span>1 fixing</span><span>1 passed</span>");
   assert.match(updatedById.get("drawer").innerHTML, /View issue #140/);
 
   const updatedIndexHtml = await (await worker.fetch(new Request("https://qa.example/"), env)).text();
-  const idxById = new Map();
-  const idxSandbox = {
-    localStorage: { getItem: () => null, setItem() {} },
-    matchMedia: () => ({ matches: false }),
-    document: {
-      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
-      getElementById: (id) => idxById.get(id) || idxById.set(id, makeEl()).get(id),
-      querySelectorAll: () => [],
-    },
-    encodeURIComponent,
-  };
-  vm.createContext(idxSandbox);
-  for (const [, s] of updatedIndexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
-    vm.runInContext(s, idxSandbox);
-  }
+  const { byId: idxById } = runHtmlInVm(updatedIndexHtml, "/");
   assert.match(idxById.get("runs-root").innerHTML, /1 fixing/);
   idxById.get("f-open").onclick();
   assert.match(idxById.get("runs-root").innerHTML, /Picture-in-Picture/);
@@ -330,10 +274,42 @@ test("worker handles KV upload, auth, inline range media, HTML render, PATCH tri
   assert.equal(afterDel.status, 404);
 });
 
-test("extractQaTarget matches only configured worker origin", () => {
+function runHtmlInVm(html, pathname, hash = "", extra = {}) {
+  const makeEl = () => ({
+    innerHTML: "",
+    textContent: "",
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {},
+    querySelectorAll: () => [],
+  });
+  const byId = new Map();
+  const listeners = new Map();
+  const sandbox = {
+    localStorage: { getItem: () => null, setItem() {} },
+    matchMedia: () => ({ matches: false }),
+    location: { origin: "https://qa.example", pathname, hash },
+    history: { replaceState() {} },
+    document: {
+      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
+      getElementById: (id) => byId.get(id) || byId.set(id, makeEl()).get(id),
+      querySelectorAll: () => [],
+    },
+    window: { addEventListener: (t, fn) => listeners.set(t, fn) },
+    console,
+    encodeURIComponent,
+    decodeURIComponent,
+    setTimeout,
+    ...extra,
+  };
+  vm.createContext(sandbox);
+  for (const [, s] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(s, sandbox);
+  return { byId, listeners, sandbox };
+}
+
+test("extractQaTarget matches only configured worker origin and valid item ids", () => {
   assert.deepEqual(
     extractQaTarget(
-      "QA report: https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails",
+      "See https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails.",
       "https://stremio-lightning-qa.hoxcof.workers.dev/",
     ),
     {
@@ -342,16 +318,16 @@ test("extractQaTarget matches only configured worker origin", () => {
       itemId: "audio-tracks-keyboard-nav-fails",
     },
   );
-  assert.equal(
-    extractQaTarget(
-      "QA report: https://attacker.example/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails",
-      "https://stremio-lightning-qa.hoxcof.workers.dev",
-    ),
-    null,
-  );
+  for (const bad of [
+    "https://attacker.example/r/pr139-b5736a0-14aa00#audio-tracks-keyboard-nav-fails",
+    "https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#..",
+    "https://stremio-lightning-qa.hoxcof.workers.dev/r/pr139-b5736a0-14aa00#%2e%2e",
+  ]) {
+    assert.equal(extractQaTarget(bad, "https://stremio-lightning-qa.hoxcof.workers.dev"), null);
+  }
 });
 
-test("needs-fix keeps Create GitHub issue even with prior issueUrl and focus refreshes after click", async () => {
+test("needs-fix keeps Create GitHub issue even with prior issueUrl and focus retries until moved", async () => {
   const env = {
     QA_STORE: createMockKV(),
     QA_API_TOKEN: "secret-token",
@@ -382,39 +358,19 @@ test("needs-fix keeps Create GitHub issue even with prior issueUrl and focus ref
   await env.QA_STORE.put("report:pr139-test", JSON.stringify(report));
   const html = await (await worker.fetch(new Request("https://qa.example/r/pr139-test"), env)).text();
 
-  const makeEl = () => ({
-    innerHTML: "",
-    textContent: "",
-    classList: { toggle() {}, add() {}, remove() {} },
-    addEventListener() {},
-  });
-  const byId = new Map();
-  const listeners = new Map();
   const updatedReport = {
     ...report,
     items: [{ ...report.items[0], column: "fixing", updatedBy: "github", issueUrl: "https://github.com/stremio-lightning-app/stremio-lightning/issues/140" }],
   };
-  const sandbox = {
-    localStorage: { getItem: () => null, setItem() {} },
-    matchMedia: () => ({ matches: false }),
-    location: { origin: "https://qa.example", pathname: "/r/pr139-test", hash: "#audio-nav" },
-    history: { replaceState() {} },
-    document: {
-      documentElement: { setAttribute() {}, getAttribute: () => "dark" },
-      getElementById: (id) => byId.get(id) || byId.set(id, makeEl()).get(id),
-      querySelectorAll: () => [],
-    },
-    window: { addEventListener: (t, fn) => listeners.set(t, fn) },
-    fetch: async () => ({ ok: true, json: async () => updatedReport }),
-    encodeURIComponent,
-    decodeURIComponent,
-    setTimeout,
-  };
-  vm.createContext(sandbox);
-  for (const [, s] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(s, sandbox);
+  let calls = 0;
+  const { byId, listeners } = runHtmlInVm(html, "/r/pr139-test", "#audio-nav", {
+    fetch: async () => ({ ok: true, json: async () => (++calls === 1 ? report : updatedReport) }),
+  });
 
   assert.match(byId.get("drawer").innerHTML, /Create GitHub issue/);
   byId.get("create-issue-btn").onclick();
+  await listeners.get("focus")();
+  assert.equal(byId.get("tally").innerHTML, "<span>1 to fix</span><span>0 passed</span>");
   await listeners.get("focus")();
   assert.equal(byId.get("tally").innerHTML, "<span>0 to fix</span><span>1 fixing</span><span>0 passed</span>");
   assert.match(byId.get("drawer").innerHTML, /View issue #140/);

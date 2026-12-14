@@ -6,11 +6,20 @@ export function extractQaTarget(body, workerUrl) {
   if (!body || !workerUrl) return null;
   const base = String(workerUrl).replace(/\/+$/, "");
   const re = new RegExp(
-    escapeRegExp(base) + "/r/([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})#([a-zA-Z0-9._%-]+)",
+    escapeRegExp(base) + "/r/([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})#([a-zA-Z0-9](?:[a-zA-Z0-9._%-]*[a-zA-Z0-9_%-])?)",
   );
   const match = String(body).match(re);
   if (!match) return null;
-  return { workerUrl: base, reportId: match[1], itemId: match[2] };
+  let decodedItemId;
+  try {
+    decodedItemId = decodeURIComponent(match[2]);
+  } catch {
+    return null;
+  }
+  if (!decodedItemId || decodedItemId === "." || decodedItemId === ".." || decodedItemId.includes("..") || decodedItemId.includes("/")) {
+    return null;
+  }
+  return { workerUrl: base, reportId: match[1], itemId: decodedItemId };
 }
 
 export async function syncQaIssue({
@@ -24,7 +33,7 @@ export async function syncQaIssue({
   if (!target) return { skipped: true, reason: "no-matching-link" };
   if (!token) throw new Error("Missing QA_API_TOKEN");
 
-  const endpoint = `${target.workerUrl}/api/reports/${encodeURIComponent(target.reportId)}/items/${target.itemId}`;
+  const endpoint = `${target.workerUrl}/api/reports/${encodeURIComponent(target.reportId)}/items/${encodeURIComponent(target.itemId)}`;
   const res = await fetchImpl(endpoint, {
     method: "PATCH",
     headers: {

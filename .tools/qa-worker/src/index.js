@@ -252,10 +252,20 @@ export default {
       if (typeof body.fixedInCommit === "string") item.fixedInCommit = body.fixedInCommit.slice(0, 40);
       if (typeof body.issueUrl === "string") {
         const issueUrl = body.issueUrl.trim();
-        if (issueUrl && !/^https?:\/\//i.test(issueUrl)) {
-          return json({ error: "Invalid issueUrl. Expected http(s) URL." }, 400);
+        if (issueUrl) {
+          let parsed;
+          try {
+            parsed = new URL(issueUrl);
+          } catch {
+            return json({ error: "Invalid issueUrl. Expected http(s) URL." }, 400);
+          }
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return json({ error: "Invalid issueUrl. Expected http(s) URL." }, 400);
+          }
+          item.issueUrl = parsed.href.slice(0, 300);
+        } else {
+          item.issueUrl = null;
         }
-        item.issueUrl = issueUrl ? issueUrl.slice(0, 300) : null;
       }
 
       await kv.put(`report:${id}`, JSON.stringify(report));

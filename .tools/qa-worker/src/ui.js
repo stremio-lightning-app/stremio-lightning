@@ -451,7 +451,7 @@ const state = {
   view: "board",
   selectedId: (() => { try { return location.hash ? decodeURIComponent(location.hash.slice(1)) : null; } catch { return location.hash.slice(1); } })(),
   dragId: null,
-  pendingIssueRefresh: false
+  pendingIssueId: null
 };
 
 function safeExternalUrl(u) {
@@ -641,12 +641,13 @@ function renderDrawer() {
   };
   const createBtn = document.getElementById("create-issue-btn");
   if (createBtn) {
-    createBtn.onclick = () => { state.pendingIssueRefresh = true; };
+    createBtn.onclick = () => { state.pendingIssueId = item.id; };
   }
 }
 
 function closeDrawer() {
   state.selectedId = null;
+  state.pendingIssueId = null;
   history.replaceState(null, "", location.pathname);
   render();
 }
@@ -691,6 +692,9 @@ function render() {
   document.getElementById("view-root").innerHTML = state.view === "board" ? renderBoard() : renderTable();
   document.querySelectorAll("[data-open]").forEach(el => {
     el.onclick = () => {
+      if (state.pendingIssueId && state.pendingIssueId !== el.dataset.open) {
+        state.pendingIssueId = null;
+      }
       state.selectedId = el.dataset.open;
       history.replaceState(null, "", "#" + encodeURIComponent(state.selectedId));
       render();
@@ -711,17 +715,26 @@ document.getElementById("theme-toggle").onclick = () => {
 document.getElementById("scrim").onclick = closeDrawer;
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.selectedId) closeDrawer(); });
 window.addEventListener("focus", async () => {
-  if (!state.pendingIssueRefresh || typeof fetch !== "function") return;
-  state.pendingIssueRefresh = false;
+  const itemId = state.pendingIssueId;
+  if (!itemId || typeof fetch !== "function") return;
   try {
     const res = await fetch("/api/reports/" + encodeURIComponent(REPORT.id), { cache: "no-store" });
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.warn("Could not refresh QA report (status " + res.status + ").");
+      return;
+    }
     const fresh = await res.json();
     if (fresh && Array.isArray(fresh.items)) {
       REPORT.items = fresh.items;
+      const updated = fresh.items.find(i => i.id === itemId);
+      if (!updated || updated.column === "fixing" || updated.column === "passed") {
+        state.pendingIssueId = null;
+      }
       render();
     }
-  } catch {}
+  } catch (err) {
+    console.warn("Could not refresh QA report:", err);
+  }
 });
 
 render();
