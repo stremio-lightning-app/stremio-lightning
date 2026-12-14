@@ -7,18 +7,6 @@ use libmpv2::Mpv;
 use super::PlayerConfig;
 use crate::plumbing::logs::{Level, Logs, Source};
 
-// Built-in defaults applied before optional user `mpv.conf`.
-// `fbo-format=rgba8` avoids the dotted pattern rgba16f produced on OpenGL ES (RTX 3070, Windows).
-// `audio-fallback-to-null=yes` keeps audio track selection working when no audio device is available.
-const DEFAULT_INIT_PROPERTIES: [(&str, &str); 6] = [
-    ("video-timing-offset", "0"),
-    ("terminal", "yes"),
-    ("cache", "yes"),
-    ("fbo-format", "rgba8"),
-    ("hwdec", "auto-safe"),
-    ("audio-fallback-to-null", "yes"),
-];
-
 /// Initializes libmpv with built-in defaults, optional user `mpv.conf`, and mandatory embedded
 /// invariants (`vo=libmpv`, `osc=no`, `keep-open=no`, `loop-file=no`, no mpv keyboard bindings).
 pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<Mpv, String> {
@@ -26,9 +14,14 @@ pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<M
     let mut config_warning: Option<String> = None;
 
     let mpv = Mpv::with_initializer(|init| {
-        for (prop, val) in DEFAULT_INIT_PROPERTIES {
-            init.set_property(prop, val)?;
-        }
+        init.set_property("video-timing-offset", "0")?;
+        init.set_property("terminal", "yes")?;
+        init.set_property("cache", "yes")?;
+        // rgba8 avoids the dotted pattern rgba16f produced on OpenGL ES (RTX 3070, Windows).
+        init.set_property("fbo-format", "rgba8")?;
+        init.set_property("hwdec", "auto-safe")?;
+        // Keep mpv audio track selection active when no audio output device is available.
+        init.set_property("audio-fallback-to-null", "yes")?;
 
         if let Some(path) = custom_path {
             if !Path::new(path).is_file() {
@@ -127,56 +120,9 @@ pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
     }
 }
 
-/// External subtitle metadata needed to re-add the active track across a session rebuild.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ExternalSubtitle {
-    pub(crate) url: String,
-    pub(crate) title: String,
-    pub(crate) language: String,
-}
-
-/// Playback state restored on `FileLoaded` after rebuilding an `MpvSession` in place.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct StreamRestore {
-    pub(crate) paused: bool,
-    pub(crate) audio_id: Option<String>,
-    pub(crate) sub_id: Option<String>,
-    pub(crate) external_sub: Option<ExternalSubtitle>,
-    pub(crate) sub_scale: Option<f64>,
-    pub(crate) sub_delay: Option<f64>,
-    pub(crate) sub_pos: Option<f64>,
-}
-
-pub(super) fn apply_restore(mpv: &Mpv, restore: StreamRestore) {
-    let _ = mpv.set_property("pause", restore.paused);
-    if let Some(aid) = restore.audio_id.as_deref() {
-        let _ = mpv.set_property("aid", aid);
-    }
-    if let Some(sub) = restore.external_sub.as_ref() {
-        let args = super::sub_add_arguments(&sub.url, &sub.title, &sub.language);
-        let _ = mpv.command("sub-add", &args);
-    } else if let Some(sid) = restore.sub_id.as_deref() {
-        let _ = mpv.set_property("sid", sid);
-    }
-    if let Some(scale) = restore.sub_scale {
-        let _ = mpv.set_property("sub-scale", scale);
-    }
-    if let Some(delay) = restore.sub_delay {
-        let _ = mpv.set_property("sub-delay", delay);
-    }
-    if let Some(pos) = restore.sub_pos {
-        let _ = mpv.set_property("sub-pos", pos);
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{fbo_format_for_shaders, shader_property_updates, DEFAULT_INIT_PROPERTIES};
-
-    #[test]
-    fn default_init_enables_audio_fallback_to_null() {
-        assert!(DEFAULT_INIT_PROPERTIES.contains(&("audio-fallback-to-null", "yes")));
-    }
+    use super::{fbo_format_for_shaders, shader_property_updates};
 
     #[test]
     fn fbo_format_switches_between_rgba8_and_rgba16f() {

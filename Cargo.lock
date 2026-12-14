@@ -5354,7 +5354,6 @@ dependencies = [
  "url",
  "windows",
  "winit",
- "x11rb",
 ]
 
 [[package]]

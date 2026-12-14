@@ -17,7 +17,6 @@ pub(crate) struct MpvSession {
     mpv: Mpv,
     gl: Gl,
     pending_resume: Option<f64>,
-    pending_restore: Option<super::StreamRestore>,
 }
 
 impl MpvSession {
@@ -58,7 +57,6 @@ impl MpvSession {
             mpv,
             gl: Gl::new(lookup),
             pending_resume: None,
-            pending_restore: None,
         })
     }
 
@@ -70,32 +68,19 @@ impl MpvSession {
         }
     }
 
-    pub(crate) fn load_stream(
-        &mut self,
-        url: &str,
-        resume_at: f64,
-        restore: Option<super::StreamRestore>,
-    ) -> Result<(), String> {
+    pub(crate) fn load_stream(&mut self, url: &str, resume_at: f64) -> Result<(), String> {
         let start = if resume_at > 0.0 {
             format!("{resume_at:.3}")
         } else {
             "0".to_owned()
         };
-        let paused = restore.as_ref().is_some_and(|r| r.paused);
         let _ = self.mpv.set_property("start", start.as_str());
+        self.pending_resume = (resume_at > 0.0).then_some(resume_at);
         self.mpv
             .command("loadfile", &[url, "replace"])
             .map_err(describe)?;
-        self.pending_resume = (resume_at > 0.0).then_some(resume_at);
-        self.pending_restore = restore;
-        let _ = self.mpv.set_property("pause", paused);
+        let _ = self.mpv.set_property("pause", false);
         Ok(())
-    }
-
-    pub(crate) fn set_pending_paused(&mut self, paused: bool) {
-        if let Some(restore) = self.pending_restore.as_mut() {
-            restore.paused = paused;
-        }
     }
 
     pub(crate) fn stop(&self) {
@@ -256,11 +241,7 @@ impl MpvSession {
                         let seconds = format!("{at:.3}");
                         let _ = self.mpv.command("seek", &[&seconds, "absolute+exact"]);
                     }
-                    if let Some(restore) = self.pending_restore.take() {
-                        super::mpv_config::apply_restore(&self.mpv, restore);
-                    } else {
-                        let _ = self.mpv.set_property("pause", false);
-                    }
+                    let _ = self.mpv.set_property("pause", false);
                 }
                 Event::LogMessage {
                     prefix,

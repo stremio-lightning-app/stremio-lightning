@@ -29,7 +29,6 @@ pub(crate) fn install(
     app: Arc<App>,
     pip: PipController,
     focused_flag: Arc<AtomicBool>,
-    shell_id: u64,
     on_focus_change: impl Fn(bool, bool) + 'static,
     on_minimize: impl Fn() + 'static,
 ) -> ScrollBounds {
@@ -62,12 +61,9 @@ pub(crate) fn install(
         .on_winit_window_event(move |slint_window, event| {
             if !icon_installed.get()
                 && slint_window
-                    .with_winit_window(|winit_window: &Window| {
-                        super::x11_minimize::install(winit_window, &weak, shell_id);
-                        match icon() {
-                            Ok(icon) => winit_window.set_window_icon(Some(icon)),
-                            Err(error) => eprintln!("[window] {error}"),
-                        }
+                    .with_winit_window(|winit_window: &Window| match icon() {
+                        Ok(icon) => winit_window.set_window_icon(Some(icon)),
+                        Err(error) => eprintln!("[window] {error}"),
                     })
                     .is_some()
             {
@@ -81,7 +77,7 @@ pub(crate) fn install(
                     if !*focused {
                         modifiers.set(ModifiersState::empty());
                         pip.end_drag();
-                        if minimize_triggered(event, is_window_minimized(slint_window)) {
+                        if is_window_minimized(slint_window) {
                             on_minimize();
                         }
                     }
@@ -90,7 +86,7 @@ pub(crate) fn install(
                     EventResult::Propagate
                 }
                 WindowEvent::Occluded(true) => {
-                    if minimize_triggered(event, is_window_minimized(slint_window)) {
+                    if is_window_minimized(slint_window) {
                         on_minimize();
                     }
                     EventResult::Propagate
@@ -122,7 +118,7 @@ pub(crate) fn install(
                     EventResult::Propagate
                 }
                 WindowEvent::Resized(size) => {
-                    if minimize_triggered(event, is_window_minimized(slint_window)) {
+                    if size.width == 0 || size.height == 0 || is_window_minimized(slint_window) {
                         on_minimize();
                     } else {
                         pip.on_window_resized(*size, f64::from(slint_window.scale_factor()));
@@ -162,14 +158,6 @@ fn is_window_minimized(slint_window: &slint::Window) -> bool {
     slint_window
         .with_winit_window(|w: &Window| w.is_minimized().unwrap_or(false))
         .unwrap_or(false)
-}
-
-pub(super) fn minimize_triggered(event: &WindowEvent, is_minimized: bool) -> bool {
-    match event {
-        WindowEvent::Resized(size) => size.width == 0 || size.height == 0 || is_minimized,
-        WindowEvent::Focused(false) | WindowEvent::Occluded(true) => is_minimized,
-        _ => false,
-    }
 }
 
 fn icon() -> Result<Icon, String> {
