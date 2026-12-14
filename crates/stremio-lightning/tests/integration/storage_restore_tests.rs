@@ -206,7 +206,7 @@ fn app_start_restores_local_buckets_for_board_details_library_and_settings() {
             "https://example.com/alt.mkv",
         ],
     );
-    let movie_details = screens::details::data(&movie_model, None, None, None, "");
+    let movie_details = screens::details::data(&movie_model, None, Some("tt2"), None, "");
     assert!(movie_details.streams[0].last_used);
     assert!(!movie_details.streams[1].last_used);
     drop(model);
