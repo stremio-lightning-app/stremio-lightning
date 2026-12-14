@@ -162,7 +162,7 @@ pub(super) fn apply_restore(mpv: &Mpv, restore: StreamRestore) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_INIT_PROPERTIES, fbo_format_for_shaders, shader_property_updates};
+    use super::{fbo_format_for_shaders, shader_property_updates, DEFAULT_INIT_PROPERTIES};
 
     #[test]
     fn default_init_enables_audio_fallback_to_null() {

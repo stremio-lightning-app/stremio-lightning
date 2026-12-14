@@ -227,8 +227,8 @@ impl VideoPlayer {
         if !shaders.is_empty() {
             host.pending_reload = None;
             if let Some(session) = host.session.as_ref() {
-                host.shaders_applied = true;
                 let _ = session.apply_video_enhance(&shaders);
+                host.shaders_applied = true;
             }
             return;
         }

@@ -128,7 +128,14 @@ impl HostState {
         self.status.loaded = false;
         self.status.ended = false;
         self.status.error.clear();
-        self.open_and_load(api, weak, logs, &reload.url, reload.resume_at, reload.restore)
+        self.open_and_load(
+            api,
+            weak,
+            logs,
+            &reload.url,
+            reload.resume_at,
+            reload.restore,
+        )
     }
 
     fn open_and_load(
@@ -183,7 +190,11 @@ impl HostState {
             .iter()
             .find(|t| t.selected)
             .map(|t| t.id.clone());
-        let external_selected = self.status.subtitles.iter().any(|t| t.selected && t.external);
+        let external_selected = self
+            .status
+            .subtitles
+            .iter()
+            .any(|t| t.selected && t.external);
         let sub_id = (!external_selected)
             .then(|| {
                 self.status
@@ -203,9 +214,9 @@ impl HostState {
                 external_sub: external_selected
                     .then(|| self.last_external_sub.clone())
                     .flatten(),
-                sub_scale: self.status.subtitles_scale,
-                sub_delay: self.status.subtitles_delay,
-                sub_pos: self.status.subtitles_position,
+                sub_scale: Some(self.status.subtitles_scale),
+                sub_delay: Some(self.status.subtitles_delay),
+                sub_pos: Some(self.status.subtitles_position),
             },
         })
     }
@@ -241,55 +252,5 @@ pub(super) fn should_rebuild_session_on_shader_change(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::should_rebuild_session_on_shader_change;
-
-    #[test]
-    fn rebuilds_session_only_when_clearing_active_shaders_on_software_gl() {
-        assert!(should_rebuild_session_on_shader_change(
-            Some(true),
-            true,
-            "",
-            true,
-            true
-        ));
-        assert!(!should_rebuild_session_on_shader_change(
-            Some(false),
-            true,
-            "",
-            true,
-            true
-        ));
-        assert!(!should_rebuild_session_on_shader_change(
-            None, true, "", true, true
-        ));
-        assert!(!should_rebuild_session_on_shader_change(
-            Some(true),
-            false,
-            "",
-            true,
-            true
-        ));
-        assert!(!should_rebuild_session_on_shader_change(
-            Some(true),
-            true,
-            "KrigBilateral.glsl",
-            true,
-            true
-        ));
-        assert!(!should_rebuild_session_on_shader_change(
-            Some(true),
-            true,
-            "",
-            false,
-            true
-        ));
-        assert!(!should_rebuild_session_on_shader_change(
-            Some(true),
-            true,
-            "",
-            true,
-            false
-        ));
-    }
-}
+#[path = "video_host_state_tests.rs"]
+mod tests;

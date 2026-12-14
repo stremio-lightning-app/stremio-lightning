@@ -1,0 +1,50 @@
+use super::should_rebuild_session_on_shader_change;
+
+#[test]
+fn rebuilds_session_only_when_clearing_active_shaders_on_software_gl() {
+    assert!(should_rebuild_session_on_shader_change(
+        Some(true),
+        true,
+        "",
+        true,
+        true
+    ));
+    assert!(!should_rebuild_session_on_shader_change(
+        Some(false),
+        true,
+        "",
+        true,
+        true
+    ));
+    assert!(!should_rebuild_session_on_shader_change(
+        None, true, "", true, true
+    ));
+    assert!(!should_rebuild_session_on_shader_change(
+        Some(true),
+        false,
+        "",
+        true,
+        true
+    ));
+    assert!(!should_rebuild_session_on_shader_change(
+        Some(true),
+        true,
+        "KrigBilateral.glsl",
+        true,
+        true
+    ));
+    assert!(!should_rebuild_session_on_shader_change(
+        Some(true),
+        true,
+        "",
+        false,
+        true
+    ));
+    assert!(!should_rebuild_session_on_shader_change(
+        Some(true),
+        true,
+        "",
+        true,
+        false
+    ));
+}
