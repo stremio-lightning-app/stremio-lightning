@@ -49,11 +49,17 @@ export component PlayerMenusPopup inherits Rectangle {
         root.enhance-group = (root.enhance-preset == "anime-fast" || root.enhance-preset == "anime-balanced" || root.enhance-preset == "anime-hq") ? "anime"
             : (root.enhance-preset == "off" || root.enhance-preset == "" ? "" : "movie");
     }
+    function initial-focus-base() -> int {
+        root.menu == "audio" ? root.selected-track-index(root.audio-tracks) : -1
+    }
     function step-focus(delta: int) {
         if (root.nav-count <= 0) { return; }
-        root.focus-index = root.focus-index < 0
+        let base = root.focus-index >= 0 && root.focus-index < root.nav-count
+            ? root.focus-index
+            : root.initial-focus-base();
+        root.focus-index = base < 0
             ? (delta > 0 ? 0 : root.nav-count - 1)
-            : Math.mod(root.focus-index + delta + root.nav-count, root.nav-count);
+            : Math.mod(base + delta + root.nav-count, root.nav-count);
     }
     function activate-focused() {
         if (root.focus-index < 0 || root.focus-index >= root.nav-count) { return; }
@@ -75,6 +81,7 @@ export component PlayerMenusPopup inherits Rectangle {
 
     callback set-speed(float);
     callback select-audio(string);
+    pure callback selected-track-index([PlayerTrack]) -> int;
     callback choose-language(string);
     callback choose-subtitles(string);
     callback step-subtitles-offset(int);

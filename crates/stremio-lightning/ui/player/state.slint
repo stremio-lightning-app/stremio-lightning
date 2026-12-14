@@ -85,6 +85,7 @@ export global PlayerUi {
     callback set-enhance-preset(string);
     callback cycle-scale();
     callback select-audio(string);
+    pure callback selected-track-index([PlayerTrack]) -> int;
     callback choose-language(string);
     callback choose-subtitles(string);
     callback toggle-subtitles();

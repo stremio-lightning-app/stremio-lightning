@@ -252,6 +252,7 @@ export component PlayerScreen inherits Rectangle {
         enhance-preset: PlayerUi.enhance-preset; enhance-software-gl: PlayerUi.enhance-software-gl;
         set-speed(v) => { PlayerUi.set-speed(v); } set-enhance-preset(id) => { PlayerUi.set-enhance-preset(id); }
         select-audio(id) => { PlayerUi.select-audio(id); }
+        selected-track-index(tracks) => { PlayerUi.selected-track-index(tracks) }
         choose-language(l) => { PlayerUi.choose-language(l); }
         choose-subtitles(id) => { PlayerUi.choose-subtitles(id); }
         step-subtitles-offset(d) => { PlayerUi.step-subtitles-offset(d); }
