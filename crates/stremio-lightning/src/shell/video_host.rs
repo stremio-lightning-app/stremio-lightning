@@ -1,44 +1,100 @@
-//! Slint OpenGL video adapter: lazily initializes `MpvSession` inside `BeforeRendering`, tears it
-//! down on `stop()` / `RenderingTeardown`, and forwards `Status` changes to the shell listener.
+//! Thin Slint OpenGL + timer adapter over `plumbing::player::PlayerEngine`.
+//!
+//! Bridges `RenderingNotifier` callbacks, `slint::Timer` polling, and redraw requests onto
+//! `PlayerEngine<MpvSession>` without holding playback state or mpv property names.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, RenderingState, Timer, TimerMode, Weak};
+use slint::{ComponentHandle, GraphicsAPI, RenderingState, Timer, TimerMode, Weak};
 use stremio_core::types::player::VideoScale;
 
-use super::video_host_state::HostState;
 use crate::plumbing::logs::Logs;
 use crate::plumbing::player::{
-    player_unavailable, DesiredSettings, MpvSession, PlayerConfig, Status,
+    is_software_gl_renderer, player_unavailable, MpvSession, PlayerConfig, PlayerEngine, Status,
+    UNAVAILABLE,
 };
 use crate::MainWindow;
 
 const TICK: Duration = Duration::from_millis(200);
-const UNAVAILABLE: &str = "video playback is not available in this window";
+
+type StatusListener = Rc<dyn Fn(Status)>;
+type RendererListener = Rc<dyn Fn(bool)>;
+
+#[derive(Default)]
+struct Listeners {
+    status: Option<StatusListener>,
+    renderer: Option<RendererListener>,
+}
 
 #[derive(Clone)]
 pub(crate) struct VideoPlayer {
     weak: Weak<MainWindow>,
-    state: Rc<RefCell<HostState>>,
+    engine: Rc<RefCell<PlayerEngine<MpvSession>>>,
+    listeners: Rc<RefCell<Listeners>>,
     events: Rc<Timer>,
 }
 
 impl VideoPlayer {
     pub(crate) fn install(window: &MainWindow, logs: Arc<Logs>) -> Self {
-        let state = Rc::new(RefCell::new(HostState::default()));
+        let engine = Rc::new(RefCell::new(PlayerEngine::<MpvSession>::default()));
+        let listeners = Rc::new(RefCell::new(Listeners::default()));
         let installed = window.window().set_rendering_notifier({
-            let (state, logs, weak) = (state.clone(), logs.clone(), window.as_weak());
-            move |rendering, api| {
-                let mut host = state.borrow_mut();
-                match rendering {
-                    RenderingState::RenderingSetup => host.on_setup(api),
-                    RenderingState::BeforeRendering => host.on_before_rendering(api, &weak, &logs),
-                    RenderingState::RenderingTeardown => host.on_teardown(),
-                    _ => {}
+            let (engine, listeners, logs, weak) = (
+                engine.clone(),
+                listeners.clone(),
+                logs.clone(),
+                window.as_weak(),
+            );
+            move |rendering, api| match rendering {
+                RenderingState::RenderingSetup => {
+                    let (gl_available, is_software) = match api {
+                        GraphicsAPI::NativeOpenGL { get_proc_address } => {
+                            // SAFETY: RenderingSetup guarantees the host OpenGL context is current.
+                            (true, unsafe { is_software_gl_renderer(get_proc_address) })
+                        }
+                        _ => (false, false),
+                    };
+                    engine.borrow_mut().on_gl_setup(gl_available, is_software);
+                    if let Some(cb) = listeners.borrow().renderer.as_ref() {
+                        cb(is_software);
+                    }
                 }
+                RenderingState::BeforeRendering => {
+                    let draw_size = weak.upgrade().map(|w| {
+                        let s = w.window().size();
+                        (s.width as i32, s.height as i32)
+                    });
+                    engine.borrow_mut().on_before_rendering(
+                        |cfg_path, software_gl| {
+                            let GraphicsAPI::NativeOpenGL { get_proc_address } = api else {
+                                return Err(UNAVAILABLE.to_owned());
+                            };
+                            let frame_weak = weak.clone();
+                            MpvSession::open(
+                                get_proc_address,
+                                cfg_path,
+                                software_gl,
+                                &logs,
+                                move || {
+                                    let _ = frame_weak
+                                        .upgrade_in_event_loop(|w| w.window().request_redraw());
+                                },
+                            )
+                        },
+                        draw_size,
+                        &logs,
+                    );
+                }
+                RenderingState::RenderingTeardown => {
+                    engine.borrow_mut().on_gl_teardown();
+                    if let Some(cb) = listeners.borrow().renderer.as_ref() {
+                        cb(false);
+                    }
+                }
+                _ => {}
             }
         });
         if let Err(error) = installed {
@@ -47,204 +103,154 @@ impl VideoPlayer {
 
         let events = Timer::default();
         events.start(TimerMode::Repeated, TICK, {
-            let (state, logs, weak) = (state.clone(), logs.clone(), window.as_weak());
+            let (engine, listeners, logs, weak) = (
+                engine.clone(),
+                listeners.clone(),
+                logs.clone(),
+                window.as_weak(),
+            );
             move || {
-                let notify = state.borrow_mut().poll_tick(&logs);
-                if let Some((next, listener, redraw)) = notify {
-                    if redraw {
-                        if let Some(w) = weak.upgrade() {
-                            w.window().request_redraw();
-                        }
+                let Some((next, redraw)) = engine.borrow_mut().poll_tick(&logs) else {
+                    return;
+                };
+                if redraw {
+                    if let Some(w) = weak.upgrade() {
+                        w.window().request_redraw();
                     }
-                    if let Some(listener) = listener {
-                        listener(next);
-                    }
+                }
+                let listener = listeners.borrow().status.clone();
+                if let Some(listener) = listener {
+                    listener(next);
                 }
             }
         });
         events.stop();
         Self {
             weak: window.as_weak(),
-            state,
+            engine,
+            listeners,
             events: Rc::new(events),
         }
     }
 
+    fn request_redraw(&self) {
+        if let Some(w) = self.weak.upgrade() {
+            w.window().request_redraw();
+        }
+    }
+
     pub(crate) fn listen(&self, listener: impl Fn(Status) + 'static) {
-        self.state.borrow_mut().listener = Some(Rc::new(listener));
+        self.listeners.borrow_mut().status = Some(Rc::new(listener));
     }
 
     pub(crate) fn listen_renderer(&self, listener: impl Fn(bool) + 'static) {
-        let listener: super::video_host_state::RendererListener = Rc::new(listener);
-        let current = {
-            let mut state = self.state.borrow_mut();
-            state.renderer_listener = Some(Rc::clone(&listener));
-            state.software_gl
-        };
-        if let Some(is_software) = current {
+        let listener: RendererListener = Rc::new(listener);
+        self.listeners.borrow_mut().renderer = Some(Rc::clone(&listener));
+        if let Some(is_software) = self.engine.borrow().software_gl() {
             listener(is_software);
         }
     }
+
     pub(crate) fn show(&self, showing: bool) {
-        self.state.borrow_mut().showing = showing;
+        self.engine.borrow_mut().set_showing(showing);
     }
+
     pub(crate) fn status(&self) -> Status {
-        self.state.borrow().status.clone()
-    }
-
-    fn with_session<R>(
-        &self,
-        act: impl FnOnce(&MpvSession) -> Result<R, String>,
-    ) -> Result<R, String> {
-        act(self.state.borrow().session.as_ref().ok_or(UNAVAILABLE)?)
-    }
-
-    fn set_preinit(
-        &self,
-        save: impl FnOnce(&mut DesiredSettings),
-        apply: impl FnOnce(&MpvSession) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let mut host = self.state.borrow_mut();
-        save(&mut host.desired);
-        if host.session.is_none() && host.pending_play.is_some() {
-            return Ok(());
-        }
-        apply(host.session.as_ref().ok_or(UNAVAILABLE)?)
+        self.engine.borrow().status()
     }
 
     pub(crate) fn play(&self, url: &str, resume_at: f64) -> Result<(), String> {
-        let mut host = self.state.borrow_mut();
-        if !host.gl_available && host.session.is_none() {
-            return Err(UNAVAILABLE.to_owned());
-        }
-        host.status = Status {
-            volume: host.status.volume.or(host.desired.volume),
-            muted: host.status.muted.or(host.desired.muted),
-            speed: host.status.speed.or(host.desired.speed),
-            ..Status::default()
-        };
-        host.teardown_requested = false;
-        host.pending_play = None;
-        if !self.events.running() {
+        let effect = self.engine.borrow_mut().play(url, resume_at)?;
+        if effect.start_timer && !self.events.running() {
             self.events.restart();
         }
-        if let Some(session) = host.session.as_mut() {
-            return session.load_stream(url, resume_at);
-        }
-        host.pending_play = Some((url.to_owned(), resume_at));
-        drop(host);
-        if let Some(w) = self.weak.upgrade() {
-            w.window().request_redraw();
+        if effect.needs_redraw {
+            self.request_redraw();
         }
         Ok(())
     }
 
     pub(crate) fn stop(&self) {
-        let mut host = self.state.borrow_mut();
-        host.pending_play = None;
-        host.showing = false;
         self.events.stop();
-        let needs_teardown = host.session.as_ref().is_some_and(|s| {
-            s.stop();
-            true
-        });
-        host.teardown_requested = needs_teardown;
-        host.reset_subtitles_position_on_stop();
-        host.status = Status::default();
-        drop(host);
-        if needs_teardown {
-            if let Some(w) = self.weak.upgrade() {
-                w.window().request_redraw();
-            }
+        if self.engine.borrow_mut().stop() {
+            self.request_redraw();
         }
     }
 
     pub(crate) fn is_paused(&self) -> bool {
-        let host = self.state.borrow();
-        host.session
-            .as_ref()
-            .and_then(|s| s.is_paused())
-            .unwrap_or_else(|| host.status.paused.unwrap_or(true))
+        self.engine.borrow().is_paused()
     }
 
     pub(crate) fn set_paused(&self, paused: bool) -> Result<(), String> {
-        self.with_session(|s| s.set_prop("pause", paused))
+        self.engine.borrow().set_paused(paused)
     }
+
     pub(crate) fn seek(&self, time: f64) -> Result<(), String> {
-        let seconds = format!("{time:.3}");
-        self.with_session(|s| s.command("seek", &[seconds.as_str(), "absolute+exact"]))
+        self.engine.borrow().seek(time)
     }
+
     pub(crate) fn set_volume(&self, v: f64) -> Result<(), String> {
-        self.set_preinit(|d| d.volume = Some(v), |s| s.set_prop("volume", v))
+        self.engine.borrow_mut().set_volume(v)
     }
+
     pub(crate) fn set_muted(&self, m: bool) -> Result<(), String> {
-        self.set_preinit(|d| d.muted = Some(m), |s| s.set_prop("mute", m))
+        self.engine.borrow_mut().set_muted(m)
     }
+
     pub(crate) fn set_speed(&self, v: f64) -> Result<(), String> {
-        self.set_preinit(|d| d.speed = Some(v), |s| s.set_prop("speed", v))
+        self.engine.borrow_mut().set_speed(v)
     }
+
     pub(crate) fn select_audio(&self, id: &str) -> Result<(), String> {
-        self.with_session(|s| s.set_prop("aid", id))
+        self.engine.borrow().select_audio(id)
     }
+
     pub(crate) fn select_subtitles(&self, id: Option<&str>) -> Result<(), String> {
-        self.with_session(|s| s.set_prop("sid", id.unwrap_or("no")))
+        self.engine.borrow().select_subtitles(id)
     }
+
     pub(crate) fn add_subtitles(&self, url: &str, title: &str, lang: &str) -> Result<(), String> {
-        self.with_session(|s| s.add_subtitles(url, title, lang))
+        self.engine.borrow().add_subtitles(url, title, lang)
     }
+
     pub(crate) fn set_subtitles_scale(&self, v: f64) -> Result<(), String> {
-        self.with_session(|s| s.set_prop("sub-scale", v))
+        self.engine.borrow().set_subtitles_scale(v)
     }
+
     pub(crate) fn subtitles_vertical_offset(&self) -> f64 {
-        self.state.borrow().subtitles_vertical_offset()
+        self.engine.borrow().subtitles_vertical_offset()
     }
 
     pub(crate) fn set_subtitles_vertical_offset(&self, offset: f64) -> Result<f64, String> {
-        let (clamped, applied) = self
-            .state
+        let (clamped, redraw, result) = self
+            .engine
             .borrow_mut()
             .set_subtitles_vertical_offset(offset);
-        if matches!(applied, Some(Ok(()))) {
-            if let Some(w) = self.weak.upgrade() {
-                w.window().request_redraw();
-            }
+        if redraw {
+            self.request_redraw();
         }
-        applied.unwrap_or(Ok(())).map(|()| clamped)
+        result.map(|()| clamped)
     }
 
     pub(crate) fn set_subtitles_clearance(&self, clearance: f64) {
-        if self.state.borrow_mut().set_subtitles_clearance(clearance) {
-            if let Some(w) = self.weak.upgrade() {
-                w.window().request_redraw();
-            }
-        }
-    }
-    pub(crate) fn set_subtitles_delay(&self, v: f64) -> Result<(), String> {
-        self.with_session(|s| s.set_prop("sub-delay", v))
-    }
-    pub(crate) fn set_scale(&self, scale: VideoScale) -> Result<(), String> {
-        self.set_preinit(
-            |d| d.scale = scale,
-            |s| {
-                s.apply_scale(scale);
-                Ok(())
-            },
-        )
-    }
-    pub(crate) fn set_video_enhance(&self, shaders: String) {
-        let mut host = self.state.borrow_mut();
-        host.desired.glsl_shaders = Some(shaders.clone());
-        let effective = if host.software_gl == Some(true) {
-            ""
-        } else {
-            shaders.as_str()
-        };
-        if let Some(session) = host.session.as_ref() {
-            let _ = session.apply_video_enhance(effective);
+        if self.engine.borrow_mut().set_subtitles_clearance(clearance) {
+            self.request_redraw();
         }
     }
 
+    pub(crate) fn set_subtitles_delay(&self, v: f64) -> Result<(), String> {
+        self.engine.borrow().set_subtitles_delay(v)
+    }
+
+    pub(crate) fn set_scale(&self, scale: VideoScale) -> Result<(), String> {
+        self.engine.borrow_mut().set_scale(scale)
+    }
+
+    pub(crate) fn set_video_enhance(&self, shaders: String) {
+        self.engine.borrow_mut().set_video_enhance(shaders);
+    }
+
     pub(crate) fn apply_settings(&self, settings: &PlayerConfig) {
-        self.state.borrow_mut().apply_settings(settings);
+        self.engine.borrow_mut().apply_settings(settings);
     }
 }

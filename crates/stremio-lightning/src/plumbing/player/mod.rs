@@ -3,10 +3,15 @@
 
 use crate::plumbing::logs::{Level, Logs, Source};
 
+mod backend;
+mod engine;
+#[cfg(test)]
+mod engine_tests;
 mod gl;
 mod mpv;
 mod mpv_config;
 
+pub(crate) use engine::{PlayerEngine, UNAVAILABLE};
 pub(crate) use gl::is_software_gl_renderer;
 pub(crate) use mpv::MpvSession;
 
