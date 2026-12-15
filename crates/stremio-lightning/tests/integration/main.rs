@@ -21,6 +21,7 @@ mod pip_tests;
 mod player_popup_keyboard_tests;
 mod screen_data_tests;
 mod search_discover_tests;
+mod seekbar_thumbnails_tests;
 mod startup_pin_lock_tests;
 mod storage_restore_tests;
 mod ui_shape_tests;

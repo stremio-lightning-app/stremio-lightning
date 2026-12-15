@@ -31,6 +31,7 @@ pub enum ModsEffect {
     None,
     ApplyThemes,
     ApplyVideoEnhancer { disable_shaders: bool },
+    ApplySeekThumbnails,
     ClearFocusPause,
     SyncSkipSubmitButton(bool),
 }
@@ -49,6 +50,7 @@ pub(crate) fn toggle_effect(kind: Kind, filename: &str, enabled: bool) -> ModsEf
             Some(BuiltinPluginId::VideoEnhancer) => ModsEffect::ApplyVideoEnhancer {
                 disable_shaders: !enabled,
             },
+            Some(BuiltinPluginId::SeekThumbnails) => ModsEffect::ApplySeekThumbnails,
             Some(BuiltinPluginId::PauseOnLostFocus) if !enabled => ModsEffect::ClearFocusPause,
             _ => ModsEffect::None,
         },

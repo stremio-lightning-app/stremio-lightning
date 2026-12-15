@@ -144,6 +144,15 @@ pub const ALL: &[Builtin] = &[
         needs_gpu: true,
         fields: &[],
     },
+    Builtin {
+        id: BuiltinPluginId::SeekThumbnails.id(),
+        name: "Seekbar Thumbnails",
+        version: env!("CARGO_PKG_VERSION"),
+        description: "Preview video frames when hovering over the player seekbar.",
+        switch: Switch::SeekThumbnails,
+        needs_gpu: false,
+        fields: &[],
+    },
 ];
 
 #[must_use]

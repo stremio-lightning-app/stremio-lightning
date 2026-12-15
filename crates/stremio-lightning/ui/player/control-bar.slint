@@ -2,6 +2,7 @@
 import { CastUi } from "../cast-picker.slint";
 import { Theme } from "../theme.slint";
 import { PlayerSlider } from "slider.slint";
+import { PlayerUi } from "state.slint";
 import { PlayerButton, PlayerText, SkipMark } from "types.slint";
 
 export component PlayerControlBar inherits Rectangle {
@@ -87,9 +88,14 @@ export component PlayerControlBar inherits Rectangle {
             enabled: root.can-seek;
             accent: true;
             tooltip: true;
+            thumb-preview: PlayerUi.seek-thumb-enabled && !PlayerUi.pip;
+            thumb-image: PlayerUi.seek-thumb;
+            thumb-ready: PlayerUi.seek-thumb-ready;
             marks: root.skip-marks;
             slid(value) => { root.seek-preview(value); }
             done(value) => { root.seek-commit(value); }
+            hovered(value) => { PlayerUi.seek-hover(value); }
+            hover-ended => { PlayerUi.seek-hover-end(); }
         }
 
         Text {

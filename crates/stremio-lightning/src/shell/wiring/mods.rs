@@ -14,6 +14,7 @@ impl Wiring {
         let (data, skip_submit_shown) = self.app.mods().init();
         self.set_skip_submit_button(skip_submit_shown);
         self.apply_video_enhancer(false);
+        self.apply_seek_thumbnails();
         if let Some(window) = self.window.upgrade() {
             shell::view::show_mods(&window, &data);
         }
@@ -75,6 +76,7 @@ impl Wiring {
             ModsEffect::ApplyVideoEnhancer { disable_shaders } => {
                 self.apply_video_enhancer(disable_shaders);
             }
+            ModsEffect::ApplySeekThumbnails => self.apply_seek_thumbnails(),
             ModsEffect::ClearFocusPause => self.window_ctrl.clear_focus_pause(),
             ModsEffect::SyncSkipSubmitButton(shown) => self.set_skip_submit_button(shown),
         }

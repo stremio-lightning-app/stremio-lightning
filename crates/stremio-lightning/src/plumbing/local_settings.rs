@@ -103,6 +103,8 @@ pub struct LocalExtras {
     pub video_enhancer: bool,
     #[serde(default)]
     pub video_enhancer_settings: VideoEnhancerSettings,
+    #[serde(default = "yes")]
+    pub seek_thumbnails: bool,
 }
 
 fn yes() -> bool {
@@ -126,6 +128,7 @@ impl Default for LocalExtras {
             dismissed_update_version: None,
             video_enhancer: false,
             video_enhancer_settings: VideoEnhancerSettings::default(),
+            seek_thumbnails: true,
         }
     }
 }

@@ -18,6 +18,7 @@ mod player_options;
 mod player_pip;
 mod player_skip;
 mod player_skip_panel;
+mod player_thumbnails;
 mod player_tracks;
 mod profiles;
 mod profiles_avatars;
@@ -114,6 +115,7 @@ pub(crate) struct Wiring {
     pub(crate) window_ctrl: crate::shell::window_controller::WindowController,
     pub(crate) startup_prefer_x11_for_pip: bool,
     pub(crate) update_session: Arc<Mutex<crate::plumbing::update_session::UpdateSession>>,
+    pub(crate) thumbnails: Arc<crate::plumbing::player::ThumbnailWorker>,
 }
 
 impl Wiring {
@@ -130,6 +132,7 @@ impl Wiring {
         window_ctrl: crate::shell::window_controller::WindowController,
     ) -> Self {
         let startup_prefer_x11_for_pip = app.local_settings().read().pip.prefer_x11_for_pip;
+        let thumbnails = player_thumbnails::create_worker(window.clone());
         Self {
             window,
             app,
@@ -149,6 +152,7 @@ impl Wiring {
             window_ctrl,
             startup_prefer_x11_for_pip,
             update_session: Default::default(),
+            thumbnails,
         }
     }
 
@@ -247,6 +251,7 @@ pub(crate) fn wire(window: &MainWindow, wiring: Wiring) {
     wire_player(window, &wiring);
     player_enhance::wire(window, &wiring);
     player_pip::wire(window, &wiring);
+    player_thumbnails::wire(window, &wiring);
     details::wire(window, &wiring);
     share::wire(window, &wiring);
     browse::wire(window, &wiring);

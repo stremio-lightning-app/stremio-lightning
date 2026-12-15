@@ -223,12 +223,16 @@ mod tests {
             [
                 "builtin:aniskip",
                 "builtin:pause-on-lost-focus",
-                "builtin:video-enhancer"
+                "builtin:video-enhancer",
+                "builtin:seek-thumbnails"
             ]
         );
-        assert_eq!(d.about.counts[0].value, "3");
-        assert_eq!(d.about.counts[1].value, "1");
-        assert_eq!(d.about.enabled[0].value, "builtin:aniskip");
+        assert_eq!(d.about.counts[0].value, "4");
+        assert_eq!(d.about.counts[1].value, "2");
+        assert_eq!(
+            d.about.enabled[0].value,
+            "builtin:aniskip, builtin:seek-thumbnails"
+        );
 
         let mut enabled_extras = extras;
         assert!(builtin::set_enabled(
@@ -237,11 +241,11 @@ mod tests {
             true
         ));
         let enabled_data = data(Path::new("/themes"), &enabled_extras, Ok(&[]));
-        assert_eq!(enabled_data.about.counts[0].value, "3");
-        assert_eq!(enabled_data.about.counts[1].value, "2");
+        assert_eq!(enabled_data.about.counts[0].value, "4");
+        assert_eq!(enabled_data.about.counts[1].value, "3");
         assert_eq!(
             enabled_data.about.enabled[0].value,
-            "builtin:aniskip, builtin:pause-on-lost-focus"
+            "builtin:aniskip, builtin:pause-on-lost-focus, builtin:seek-thumbnails"
         );
     }
 }
