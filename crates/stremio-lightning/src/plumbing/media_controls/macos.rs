@@ -183,7 +183,10 @@ fn build_artwork(bytes: &[u8]) -> Option<Retained<MPMediaItemArtwork>> {
     let data = NSData::with_bytes(bytes);
     let image = NSImage::initWithData(NSImage::alloc(), &data)?;
     let size = image.size();
-    if !size.width.is_finite() || !size.height.is_finite() || size.width <= 0.0 || size.height <= 0.0
+    if !size.width.is_finite()
+        || !size.height.is_finite()
+        || size.width <= 0.0
+        || size.height <= 0.0
     {
         return None;
     }
@@ -217,7 +220,10 @@ fn register_commands(on_command: &CommandHandler) -> Vec<CommandTarget> {
                 MPRemoteCommandHandlerStatus::Success
             });
             let target = cmd.addTargetWithHandler(&block);
-            targets.push(CommandTarget { command: cmd, target });
+            targets.push(CommandTarget {
+                command: cmd,
+                target,
+            });
         }
 
         let pos_cmd = center.changePlaybackPositionCommand();
@@ -277,11 +283,17 @@ fn apply_command_flags(flags: RemoteCommandFlags) {
         let center = MPRemoteCommandCenter::sharedCommandCenter();
         center.playCommand().setEnabled(flags.play);
         center.pauseCommand().setEnabled(flags.pause);
-        center.togglePlayPauseCommand().setEnabled(flags.toggle_play_pause);
+        center
+            .togglePlayPauseCommand()
+            .setEnabled(flags.toggle_play_pause);
         center.stopCommand().setEnabled(flags.stop);
         center.nextTrackCommand().setEnabled(flags.next_track);
-        center.previousTrackCommand().setEnabled(flags.previous_track);
-        center.changePlaybackPositionCommand().setEnabled(flags.change_playback_position);
+        center
+            .previousTrackCommand()
+            .setEnabled(flags.previous_track);
+        center
+            .changePlaybackPositionCommand()
+            .setEnabled(flags.change_playback_position);
         center.skipForwardCommand().setEnabled(flags.skip_forward);
         center.skipBackwardCommand().setEnabled(flags.skip_backward);
     }

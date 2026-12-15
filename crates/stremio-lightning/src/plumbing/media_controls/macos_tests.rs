@@ -66,7 +66,10 @@ fn now_playing_snapshot_maps_playing_paused_stopped_and_sanitizes_values() {
     assert_eq!(snap.elapsed_secs, 0.0);
     assert_eq!(snap.duration_secs, None);
     assert_eq!(snap.playback_rate, 1.0);
-    assert_eq!(effective_playback_rate(PlaybackStatus::Playing, f64::INFINITY), 1.0);
+    assert_eq!(
+        effective_playback_rate(PlaybackStatus::Playing, f64::INFINITY),
+        1.0
+    );
 }
 
 #[test]
@@ -112,7 +115,10 @@ fn remote_command_flags_and_inbound_event_sanitizers_work() {
     assert_eq!(sanitize_seek_position(f64::INFINITY), None);
 
     assert_eq!(DEFAULT_SKIP_INTERVAL_SECS, 10.0);
-    assert_eq!(sanitize_skip_interval(DEFAULT_SKIP_INTERVAL_SECS, true), Some(10.0));
+    assert_eq!(
+        sanitize_skip_interval(DEFAULT_SKIP_INTERVAL_SECS, true),
+        Some(10.0)
+    );
     assert_eq!(sanitize_skip_interval(15.0, false), Some(-15.0));
     assert_eq!(sanitize_skip_interval(0.0, true), None);
     assert_eq!(sanitize_skip_interval(-5.0, false), None);
@@ -213,13 +219,19 @@ async fn artwork_loader_deduplicates_and_cancels_on_video_change_or_clear() {
     let slow_entered = Arc::new(Notify::new());
     let release_slow = Arc::new(Notify::new());
     let hits = Arc::new(AtomicUsize::new(0));
-    let (entered_srv, release_srv, hits_srv) =
-        (Arc::clone(&slow_entered), Arc::clone(&release_slow), Arc::clone(&hits));
+    let (entered_srv, release_srv, hits_srv) = (
+        Arc::clone(&slow_entered),
+        Arc::clone(&release_slow),
+        Arc::clone(&hits),
+    );
 
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            let (entered, release, hits) =
-                (Arc::clone(&entered_srv), Arc::clone(&release_srv), Arc::clone(&hits_srv));
+            let (entered, release, hits) = (
+                Arc::clone(&entered_srv),
+                Arc::clone(&release_srv),
+                Arc::clone(&hits_srv),
+            );
             tokio::spawn(async move {
                 let mut req_buf = [0u8; 1024];
                 let n = socket.read(&mut req_buf).await.unwrap_or(0);
@@ -252,7 +264,9 @@ async fn artwork_loader_deduplicates_and_cancels_on_video_change_or_clear() {
 
     // Start slow request for Video A, then immediately switch to Video B.
     let tx_a = tx.clone();
-    let gen_a = loader.request(Some(&format!("{base}/slow.png")), move |g, b| { let _ = tx_a.send((g, b)); });
+    let gen_a = loader.request(Some(&format!("{base}/slow.png")), move |g, b| {
+        let _ = tx_a.send((g, b));
+    });
     assert_eq!(gen_a, Some(1));
 
     // Wait until Video A's request is genuinely in-flight on the server.
@@ -261,10 +275,15 @@ async fn artwork_loader_deduplicates_and_cancels_on_video_change_or_clear() {
         .unwrap();
 
     // Duplicate URL for Video A must not re-fetch.
-    assert_eq!(loader.request(Some(&format!("{base}/slow.png")), |_, _| {}), None);
+    assert_eq!(
+        loader.request(Some(&format!("{base}/slow.png")), |_, _| {}),
+        None
+    );
 
     let tx_b = tx.clone();
-    let gen_b = loader.request(Some(&format!("{base}/fast.png")), move |g, b| { let _ = tx_b.send((g, b)); });
+    let gen_b = loader.request(Some(&format!("{base}/fast.png")), move |g, b| {
+        let _ = tx_b.send((g, b));
+    });
     assert_eq!(gen_b, Some(2));
     release_slow.notify_waiters();
 
@@ -277,7 +296,9 @@ async fn artwork_loader_deduplicates_and_cancels_on_video_change_or_clear() {
 
     // Request another slow image, then clear/cancel before it completes.
     let tx_c = tx.clone();
-    let gen_c = loader.request(Some(&format!("{base}/slow.png")), move |g, b| { let _ = tx_c.send((g, b)); });
+    let gen_c = loader.request(Some(&format!("{base}/slow.png")), move |g, b| {
+        let _ = tx_c.send((g, b));
+    });
     assert_eq!(gen_c, Some(3));
     assert_eq!(loader.cancel(), 4);
     release_slow.notify_waiters();

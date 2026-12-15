@@ -31,7 +31,10 @@ pub(crate) async fn fetch_bounded_bytes(
     if !resp.status().is_success() {
         return None;
     }
-    if resp.content_length().is_some_and(|len| len > max_bytes as u64) {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
         return None;
     }
 

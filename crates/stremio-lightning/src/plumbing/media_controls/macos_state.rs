@@ -99,9 +99,7 @@ pub(crate) fn build_now_playing_snapshot(
     } else {
         0.0
     };
-    let duration_secs = timeline
-        .duration_secs
-        .filter(|d| d.is_finite() && *d > 0.0);
+    let duration_secs = timeline.duration_secs.filter(|d| d.is_finite() && *d > 0.0);
     let artist = metadata
         .artist
         .as_deref()
