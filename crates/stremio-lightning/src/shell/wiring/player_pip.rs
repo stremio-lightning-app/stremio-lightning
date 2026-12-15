@@ -3,6 +3,7 @@
 use slint::ComponentHandle;
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::{MainWindow, PlayerUi, SettingsUi};
 
 impl Wiring {
@@ -33,12 +34,11 @@ impl Wiring {
     }
 
     pub(crate) fn set_prefer_x11_for_pip(&self, enabled: bool) {
-        {
-            let mut extras = self.app.local_extras();
-            extras.pip.prefer_x11_for_pip = enabled;
-            extras.save(self.app.data_dir());
-        }
-        let _ = self.app.settings().refresh();
+        self.app
+            .local_settings()
+            .update(ScreenMask::SETTINGS, |extras| {
+                extras.pip.prefer_x11_for_pip = enabled;
+            });
         if let Some(window) = self.window.upgrade() {
             window
                 .global::<SettingsUi>()

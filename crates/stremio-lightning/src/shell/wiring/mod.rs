@@ -143,7 +143,7 @@ impl Wiring {
         pip: crate::shell::pip::PipController,
         focus_playback: crate::shell::focus_playback::FocusPlayback,
     ) -> Self {
-        let startup_prefer_x11_for_pip = app.local_extras().pip.prefer_x11_for_pip;
+        let startup_prefer_x11_for_pip = app.local_settings().read().pip.prefer_x11_for_pip;
         Self {
             window,
             app,

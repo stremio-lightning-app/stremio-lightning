@@ -10,6 +10,7 @@ use stremio_core::runtime::msg::{Action, ActionCtx};
 use stremio_core::runtime::RuntimeAction;
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::plumbing::links;
 use crate::plumbing::local_settings::SpotlightCatalogPick;
 use crate::screens::board::spotlight::MAX_CATALOGS;
@@ -19,11 +20,7 @@ use crate::{BoardUi, MainWindow, Section, SettingsUi, ShellModalsUi};
 const NUDGE_DURATION: Duration = Duration::from_millis(2400);
 
 impl Wiring {
-    fn refresh_spotlight(&self) {
-        self.app.board().refresh();
-        self.app.settings().refresh();
-        self.app.viewport().request_active_images();
-    }
+    const SPOTLIGHT_MASK: ScreenMask = ScreenMask::BOARD.union(ScreenMask::SETTINGS);
 
     fn set_spotlight_nudge(&self, nudge: &'static str, seq: &Arc<AtomicU64>) {
         let gen_id = seq.fetch_add(1, Ordering::Relaxed) + 1;
@@ -76,11 +73,11 @@ impl Wiring {
     }
 
     pub(super) fn set_spotlight_enabled(&self, enabled: bool) {
-        {
-            let mut extras = self.app.local_extras();
-            extras.spotlight.enabled = enabled;
-            extras.save(self.app.data_dir());
-        }
+        self.app
+            .local_settings()
+            .update(Self::SPOTLIGHT_MASK, |extras| {
+                extras.spotlight.enabled = enabled;
+            });
         if !enabled {
             if let Some(window) = self.window.upgrade() {
                 window.set_board_scroll(0.0);
@@ -89,16 +86,16 @@ impl Wiring {
                     .set_scrolled_past_spotlight(false);
             }
         }
-        self.refresh_spotlight();
+        self.app.viewport().request_active_images();
     }
 
     pub(super) fn set_spotlight_show_rows(&self, show: bool) {
-        {
-            let mut extras = self.app.local_extras();
-            extras.spotlight.show_catalog_rows = show;
-            extras.save(self.app.data_dir());
-        }
-        self.refresh_spotlight();
+        self.app
+            .local_settings()
+            .update(Self::SPOTLIGHT_MASK, |extras| {
+                extras.spotlight.show_catalog_rows = show;
+            });
+        self.app.viewport().request_active_images();
     }
 
     pub(super) fn open_spotlight_picker(&self) {
@@ -157,7 +154,7 @@ impl Wiring {
                 })
                 .collect()
         } else {
-            self.app.local_extras().spotlight.catalogs.clone()
+            self.app.local_settings().read().spotlight.catalogs.clone()
         };
 
         if let Some(pos) = next.iter().position(|p| p == &pick) {
@@ -177,24 +174,24 @@ impl Wiring {
         if let Some(window) = self.window.upgrade() {
             window.global::<SettingsUi>().set_spotlight_nudge("".into());
         }
-        {
-            let mut extras = self.app.local_extras();
-            extras.spotlight.catalogs = next;
-            extras.save(self.app.data_dir());
-        }
-        self.refresh_spotlight();
+        self.app
+            .local_settings()
+            .update(Self::SPOTLIGHT_MASK, |extras| {
+                extras.spotlight.catalogs = next;
+            });
+        self.app.viewport().request_active_images();
     }
 
     pub(super) fn reset_spotlight_catalogs(&self) {
         if let Some(window) = self.window.upgrade() {
             window.global::<SettingsUi>().set_spotlight_nudge("".into());
         }
-        {
-            let mut extras = self.app.local_extras();
-            extras.spotlight.catalogs.clear();
-            extras.save(self.app.data_dir());
-        }
-        self.refresh_spotlight();
+        self.app
+            .local_settings()
+            .update(Self::SPOTLIGHT_MASK, |extras| {
+                extras.spotlight.catalogs.clear();
+            });
+        self.app.viewport().request_active_images();
     }
 }
 

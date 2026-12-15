@@ -3,6 +3,7 @@
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::plumbing::{clipboard, file_dialog, links};
 use crate::screens::settings::{self, cache_root, streaming};
 use crate::{MainWindow, SettingsSearchHit, SettingsUi};
@@ -215,7 +216,7 @@ impl Wiring {
     }
 
     pub(super) fn select_mpv_config(&self, index: i32) {
-        let prev = self.app.local_extras().mpv_config_path.clone();
+        let prev = self.app.local_settings().read().mpv_config_path.clone();
         match index {
             0 => {
                 if self
@@ -236,12 +237,11 @@ impl Wiring {
                     if prev.as_deref() == Some(picked.as_str()) {
                         return;
                     }
-                    {
-                        let mut extras = w.app.local_extras();
-                        extras.mpv_config_path = Some(picked);
-                        extras.save(w.app.data_dir());
-                    }
-                    w.app.settings().refresh();
+                    w.app
+                        .local_settings()
+                        .update(ScreenMask::SETTINGS, |extras| {
+                            extras.mpv_config_path = Some(picked);
+                        });
                     w.say("Stremio needs to restart for this setting to take effect.");
                 });
             }
@@ -249,12 +249,11 @@ impl Wiring {
                 if prev.is_none() {
                     return;
                 }
-                {
-                    let mut extras = self.app.local_extras();
-                    extras.mpv_config_path = None;
-                    extras.save(self.app.data_dir());
-                }
-                self.app.settings().refresh();
+                self.app
+                    .local_settings()
+                    .update(ScreenMask::SETTINGS, |extras| {
+                        extras.mpv_config_path = None;
+                    });
                 self.video
                     .apply_settings(&self.app.settings().view().player_config);
                 self.say("Stremio needs to restart for this setting to take effect.");

@@ -3,6 +3,7 @@
 use slint::ComponentHandle;
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::plumbing::local_settings::new_uuid;
 use crate::plumbing::profile_avatars as avatar_io;
 use crate::plumbing::profile_store::LocalProfileAvatar;
@@ -104,27 +105,27 @@ impl Wiring {
                 }
             };
         let new_id = new_uuid().unwrap_or_default();
-        let created_id = {
-            let mut extras = self.app.local_extras();
-            match profiles::add_profile(
-                &mut extras.profiles,
-                &acct,
-                &def_name,
-                new_id,
-                &raw_name,
-                avatar,
-                pin_hash,
-            ) {
-                Ok(id) => {
-                    extras.save(self.app.data_dir());
-                    id
-                }
+        let created_id =
+            match self
+                .app
+                .local_settings()
+                .try_update(ScreenMask::SETTINGS, |extras| {
+                    profiles::add_profile(
+                        &mut extras.profiles,
+                        &acct,
+                        &def_name,
+                        new_id,
+                        &raw_name,
+                        avatar,
+                        pin_hash,
+                    )
+                }) {
+                Ok(id) => id,
                 Err(msg) => {
                     self.say(msg);
                     return false;
                 }
-            }
-        };
+            };
         self.refresh_settings_now();
         if let Some(window) = self.window.upgrade() {
             let ui = window.global::<ProfilesUi>();
@@ -137,15 +138,15 @@ impl Wiring {
 
     pub(super) fn rename_profile(&self, id: String, raw_name: String) {
         let (acct, def_name) = self.profile_scope();
-        {
-            let mut extras = self.app.local_extras();
-            if let Err(msg) =
+        if let Err(msg) = self
+            .app
+            .local_settings()
+            .try_update(ScreenMask::SETTINGS, |extras| {
                 profiles::rename_profile(&mut extras.profiles, &acct, &def_name, &id, &raw_name)
-            {
-                self.say(msg);
-                return;
-            }
-            extras.save(self.app.data_dir());
+            })
+        {
+            self.say(msg);
+            return;
         }
         self.refresh_settings_now();
         self.say("Profile saved");
@@ -157,15 +158,15 @@ impl Wiring {
 
     pub(super) fn activate_profile_now(&self, id: String) {
         let (acct, def_name) = self.profile_scope();
-        {
-            let mut extras = self.app.local_extras();
-            if let Err(msg) =
+        if let Err(msg) = self
+            .app
+            .local_settings()
+            .try_update(ScreenMask::SETTINGS, |extras| {
                 profiles::set_active_profile(&mut extras.profiles, &acct, &def_name, &id)
-            {
-                self.say(msg);
-                return;
-            }
-            extras.save(self.app.data_dir());
+            })
+        {
+            self.say(msg);
+            return;
         }
         self.refresh_settings_now();
         self.select_profile(id);
@@ -173,22 +174,24 @@ impl Wiring {
 
     pub(super) fn delete_profile(&self, id: String) {
         let (acct, def_name) = self.profile_scope();
-        let removed_local = {
-            let mut extras = self.app.local_extras();
-            match profiles::delete_profile(&mut extras.profiles, &acct, &def_name, &id) {
-                Ok(removed) => {
-                    extras.save(self.app.data_dir());
-                    match removed.avatar {
-                        LocalProfileAvatar::LocalFile(file) => Some(file),
-                        _ => None,
-                    }
-                }
+        let removed_local =
+            match self
+                .app
+                .local_settings()
+                .try_update(ScreenMask::SETTINGS, |extras| {
+                    profiles::delete_profile(&mut extras.profiles, &acct, &def_name, &id).map(
+                        |removed| match removed.avatar {
+                            LocalProfileAvatar::LocalFile(file) => Some(file),
+                            _ => None,
+                        },
+                    )
+                }) {
+                Ok(file) => file,
                 Err(msg) => {
                     self.say(msg);
                     return;
                 }
-            }
-        };
+            };
         super::profiles_pin::forget_unlock(&acct, &id);
         if let Some(file) = removed_local {
             avatar_io::remove_local_avatar(self.app.data_dir(), &file);

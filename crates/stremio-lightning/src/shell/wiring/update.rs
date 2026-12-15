@@ -5,7 +5,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Weak};
 
 use super::Wiring;
-use crate::app::App;
+use crate::app::{App, ScreenMask};
 use crate::plumbing::{links, logs, self_update, update};
 use crate::screens::mods;
 use crate::{MainWindow, UpdateUi};
@@ -19,7 +19,7 @@ pub(super) fn apply_update_info(
     respect_dismissed: bool,
 ) {
     let dismissed = if respect_dismissed {
-        app.local_extras().dismissed_update_version.clone()
+        app.local_settings().read().dismissed_update_version.clone()
     } else {
         None
     };
@@ -184,9 +184,11 @@ impl Wiring {
         ui.set_asset_sha256("".into());
         ui.set_download_status("".into());
         if !version.is_empty() {
-            let mut extras = self.app.local_extras();
-            extras.dismissed_update_version = Some(version);
-            extras.save(self.app.data_dir());
+            self.app
+                .local_settings()
+                .update(ScreenMask::EMPTY, |extras| {
+                    extras.dismissed_update_version = Some(version);
+                });
         }
     }
 }

@@ -147,7 +147,15 @@ impl LocalExtras {
         let path = data_dir.join("settings.json");
         if let Ok(json) = serde_json::to_string_pretty(self) {
             let _ = std::fs::create_dir_all(data_dir);
-            let _ = std::fs::write(path, json);
+            let tmp = data_dir.join(format!("settings.json.tmp.{}", std::process::id()));
+            if std::fs::write(&tmp, &json).is_ok() {
+                if std::fs::rename(&tmp, &path).is_err() {
+                    let _ = std::fs::write(&path, &json);
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            } else {
+                let _ = std::fs::write(&path, &json);
+            }
         }
     }
 }

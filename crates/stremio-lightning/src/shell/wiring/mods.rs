@@ -41,20 +41,18 @@ impl Wiring {
         let Some(kind) = self.mods_page_kind() else {
             return;
         };
-        let notice = {
-            let mut extras = self.app.local_extras();
-            let notice = match kind {
+        let notice = self
+            .app
+            .local_settings()
+            .update(ScreenMask::EMPTY, |extras| match kind {
                 mods::catalogue::Kind::Plugin => {
-                    mods::builtin::set_enabled(&mut extras, &filename, enabled);
+                    mods::builtin::set_enabled(extras, &filename, enabled);
                     None
                 }
                 mods::catalogue::Kind::Theme => {
-                    mods::catalogue::set_theme_enabled(&mut extras, &filename, enabled)
+                    mods::catalogue::set_theme_enabled(extras, &filename, enabled)
                 }
-            };
-            extras.save(self.app.data_dir());
-            notice
-        };
+            });
         self.recorded(kind, &filename, notice.as_ref());
         match kind {
             mods::catalogue::Kind::Plugin if filename == "builtin:video-enhancer" => {
@@ -73,7 +71,7 @@ impl Wiring {
 
     pub(crate) fn apply_skip_submit_button(&self) {
         let shown = {
-            let extras = self.app.local_extras();
+            let extras = self.app.local_settings().read();
             mods::builtin::fields("builtin:aniskip")
                 .iter()
                 .find(|field| field.key == "submit_button")
@@ -99,7 +97,7 @@ impl Wiring {
     }
 
     pub(super) fn pick_plugin(&self, filename: String) {
-        let extras = self.app.local_extras().clone();
+        let extras = self.app.local_settings().read();
         self.app.mods().with_edits_mut(|edits| {
             *edits = if filename.is_empty() {
                 mods::settings::Edits::default()
@@ -127,20 +125,23 @@ impl Wiring {
             if !edits.dirty() {
                 return Some((filename, None));
             }
-            let mut extras = self.app.local_extras().clone();
-            let saved = mods::settings::save(edits, &mut extras);
-            Some((filename, Some((saved, extras))))
+            let saved = self
+                .app
+                .local_settings()
+                .update_if(ScreenMask::EMPTY, |extras| {
+                    let saved = mods::settings::save(edits, extras);
+                    (saved.written, saved)
+                });
+            Some((filename, Some(saved)))
         });
         let Some((filename, result)) = outcome else {
             return;
         };
-        let Some((saved, extras)) = result else {
+        let Some(saved) = result else {
             self.after_mod_action(Some(mods::Notice::said("Nothing to save.")));
             return;
         };
         if saved.written {
-            *self.app.local_extras() = extras.clone();
-            extras.save(self.app.data_dir());
             self.apply_skip_submit_button();
             let _ = saved.values;
             self.after_mod_action(Some(mods::Notice::said(format!("Saved {filename}."))));
@@ -167,22 +168,20 @@ impl Wiring {
             return;
         }
         self.disarm_mods();
-        let notice = {
-            let mut extras = self.app.local_extras();
-            let notice = match kind {
+        let notice = self
+            .app
+            .local_settings()
+            .update(ScreenMask::EMPTY, |extras| match kind {
                 mods::catalogue::Kind::Plugin => mods::catalogue::non_removable_plugin_notice(&id),
                 mods::catalogue::Kind::Theme => match mods::builtin::get_theme(&id) {
                     Some(b) => mods::catalogue::builtin_not_removable(b.name),
                     None => {
                         let deleted =
                             crate::plumbing::theme::store::delete(self.app.data_dir(), &id);
-                        mods::catalogue::finish_theme_remove(&mut extras, &id, deleted)
+                        mods::catalogue::finish_theme_remove(extras, &id, deleted)
                     }
                 },
-            };
-            extras.save(self.app.data_dir());
-            notice
-        };
+            });
         if kind == mods::catalogue::Kind::Theme {
             self.app.mods().reload_installed_themes();
             self.apply_themes();
@@ -250,9 +249,10 @@ impl Wiring {
 
     fn apply_themes(&self) {
         let data_dir = self.app.data_dir().to_path_buf();
+        let enabled = self.app.local_settings().read().enabled_themes.clone();
         let logs = self.app.logs().clone();
         let _ = self.window.upgrade_in_event_loop(move |window| {
-            crate::shell::theme_apply::apply_and_record(&window, &data_dir, &logs);
+            crate::shell::theme_apply::apply_and_record(&window, &data_dir, &enabled, &logs);
         });
     }
 }
