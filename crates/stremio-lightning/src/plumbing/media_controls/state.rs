@@ -69,8 +69,10 @@ impl SessionState {
         }
 
         if let Some(vol) = new_volume {
-            let volume_changed =
-                !was_active || self.volume.is_none_or(|prev| (prev - vol).abs() > VOLUME_EPSILON);
+            let volume_changed = !was_active
+                || self
+                    .volume
+                    .is_none_or(|prev| (prev - vol).abs() > VOLUME_EPSILON);
             if volume_changed {
                 backend.set_volume(vol);
                 self.volume = Some(vol);
