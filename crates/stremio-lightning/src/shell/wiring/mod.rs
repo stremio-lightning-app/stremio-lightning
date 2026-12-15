@@ -5,6 +5,7 @@
 
 mod addons;
 mod browse;
+mod cast;
 mod content_settings;
 mod details;
 mod discord;
@@ -35,6 +36,7 @@ use std::sync::{Arc, Mutex};
 use slint::{ComponentHandle, Timer, Weak};
 
 use crate::app::{ActiveScreen, App, ScreenMask};
+use crate::plumbing::casting::CastService;
 use crate::plumbing::media_controls::MediaControlsService;
 use crate::plumbing::stream_server::Supervisor;
 use crate::shell::video_host::VideoPlayer;
@@ -91,10 +93,7 @@ pub(super) fn active_screen_of(window: &MainWindow) -> ActiveScreen {
     }
 }
 
-/// Desktop shell callback adapter attached to `Arc<App>`.
-///
-/// Holds only shell/UI-local state (mpv player session, AniSkip session, one-shot UI timers,
-/// toast counter); all authoritative app state lives in `app`.
+/// Desktop shell callback adapter attached to `Arc<App>` (UI-local state only).
 #[derive(Clone)]
 pub(crate) struct Wiring {
     pub(crate) window: Weak<MainWindow>,
@@ -109,6 +108,8 @@ pub(crate) struct Wiring {
     pub(crate) mods_disarm: Arc<Timer>,
     pub(crate) discord: Arc<crate::plumbing::discord::DiscordService>,
     pub(crate) media_controls: Arc<MediaControlsService>,
+    pub(crate) cast: Arc<CastService>,
+    pub(crate) cast_leases: Arc<cast::CastLeases>,
     pub(crate) gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
     pub(crate) window_ctrl: crate::shell::window_controller::WindowController,
     pub(crate) startup_prefer_x11_for_pip: bool,
@@ -124,6 +125,7 @@ impl Wiring {
         server: Arc<Supervisor>,
         handle: tokio::runtime::Handle,
         media_controls: Arc<MediaControlsService>,
+        cast: Arc<CastService>,
         gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
         window_ctrl: crate::shell::window_controller::WindowController,
     ) -> Self {
@@ -141,6 +143,8 @@ impl Wiring {
             mods_disarm: Default::default(),
             discord: Arc::new(crate::plumbing::discord::DiscordService::spawn()),
             media_controls,
+            cast,
+            cast_leases: Default::default(),
             gamepad,
             window_ctrl,
             startup_prefer_x11_for_pip,
@@ -257,4 +261,5 @@ pub(crate) fn wire(window: &MainWindow, wiring: Wiring) {
     mods::wire(window, &wiring);
     logs_about::wire(window, &wiring);
     update::wire(window, &wiring);
+    cast::wire(window, &wiring);
 }

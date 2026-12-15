@@ -9,6 +9,7 @@ mod auth_e2e;
 mod addons_live_ui;
 mod addons_market_tests;
 mod calendar_tests;
+mod casting_tests;
 mod continue_watching_tests;
 mod library_actions_tests;
 mod library_tests;

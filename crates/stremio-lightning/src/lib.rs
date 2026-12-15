@@ -96,9 +96,32 @@ pub fn boot(data_dir: std::path::PathBuf) -> Result<Booted, Box<dyn std::error::
     let tokio = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
+    let backend = Arc::new(plumbing::casting::chromecast::ChromecastBackend::new(
+        tokio.handle().clone(),
+    ));
+    boot_inner(data_dir, tokio, backend)
+}
+
+/// Starts the full client against an isolated `data_dir` with a custom [`plumbing::casting::CastBackend`].
+pub fn boot_with_cast_backend(
+    data_dir: std::path::PathBuf,
+    cast_backend: Arc<dyn plumbing::casting::CastBackend>,
+) -> Result<Booted, Box<dyn std::error::Error>> {
+    let tokio = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    boot_inner(data_dir, tokio, cast_backend)
+}
+
+fn boot_inner(
+    data_dir: std::path::PathBuf,
+    tokio: tokio::runtime::Runtime,
+    cast_backend: Arc<dyn plumbing::casting::CastBackend>,
+) -> Result<Booted, Box<dyn std::error::Error>> {
     let app = app::App::start(data_dir, tokio.handle())?;
     let window = MainWindow::new()?;
-    let shell_id = shell::attach(&window, app.clone(), tokio.handle().clone());
+    let shell_id =
+        shell::attach_with_cast_backend(&window, app.clone(), tokio.handle().clone(), cast_backend);
     app.load_initial();
 
     Ok(Booted {
