@@ -1,31 +1,27 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
-use tokio::sync::{mpsc, Notify};
-
-use super::artwork::{fetch_bounded_bytes, ArtworkLoader, MAX_ARTWORK_BYTES};
+use super::artwork::{ArtworkData, ArtworkLoader};
 use super::macos_state::{
     build_now_playing_snapshot, effective_playback_rate, sanitize_seek_position,
     sanitize_skip_interval, MacPlaybackState, NowPlayingSnapshot, RemoteCommandFlags,
-    DEFAULT_SKIP_INTERVAL_SECS,
 };
-use super::{MediaCapabilities, MediaMetadata, PlaybackStatus, TimelineState};
+use super::{
+    MediaCapabilities, MediaMetadata, PlaybackStatus, TimelineState, DEFAULT_SEEK_STEP_SECS,
+};
 
 #[test]
-fn now_playing_snapshot_maps_playing_paused_stopped_and_sanitizes_values() {
+fn now_playing_snapshot_maps_playing_paused_stopped_and_trims_artist() {
     let meta = MediaMetadata {
         title: "Good News About Hell (1x1)".into(),
         artist: Some("  Severance  ".into()),
-        album: None,
         artwork_url: Some("https://img.example/poster.jpg".into()),
     };
     let timeline = TimelineState {
         position_secs: 125.5,
         duration_secs: Some(3400.0),
         rate: 1.5,
+        is_seek: false,
     };
 
     assert_eq!(
@@ -48,28 +44,19 @@ fn now_playing_snapshot_maps_playing_paused_stopped_and_sanitizes_values() {
     let stopped = build_now_playing_snapshot(&meta, PlaybackStatus::Stopped, timeline);
     assert_eq!(stopped.playback_rate, 0.0);
     assert_eq!(stopped.playback_state, MacPlaybackState::Stopped);
+    assert_eq!(effective_playback_rate(PlaybackStatus::Playing, 1.25), 1.25);
 
-    // Non-finite or negative values sanitize cleanly; blank artist becomes None.
+    // Blank artist trims to None while preserving pre-sanitized timeline values.
     let film = MediaMetadata {
         title: "Dune: Part Two".into(),
         artist: Some("   ".into()),
-        album: None,
         artwork_url: None,
     };
-    let bad_timeline = TimelineState {
-        position_secs: -10.0,
-        duration_secs: Some(f64::NAN),
-        rate: 0.0,
-    };
-    let snap = build_now_playing_snapshot(&film, PlaybackStatus::Playing, bad_timeline);
+    let snap = build_now_playing_snapshot(&film, PlaybackStatus::Playing, TimelineState::default());
     assert_eq!(snap.artist, None);
     assert_eq!(snap.elapsed_secs, 0.0);
     assert_eq!(snap.duration_secs, None);
     assert_eq!(snap.playback_rate, 1.0);
-    assert_eq!(
-        effective_playback_rate(PlaybackStatus::Playing, f64::INFINITY),
-        1.0
-    );
 }
 
 #[test]
@@ -78,6 +65,7 @@ fn remote_command_flags_and_inbound_event_sanitizers_work() {
         can_go_next: true,
         can_go_previous: false,
         can_seek: true,
+        seek_step_secs: 15.0,
     });
     assert!(active.play && active.pause && active.toggle_play_pause && active.stop);
     assert!(active.next_track);
@@ -88,6 +76,7 @@ fn remote_command_flags_and_inbound_event_sanitizers_work() {
         can_go_next: false,
         can_go_previous: true,
         can_seek: false,
+        seek_step_secs: DEFAULT_SEEK_STEP_SECS,
     });
     assert!(!unseekable.next_track);
     assert!(unseekable.previous_track);
@@ -114,9 +103,8 @@ fn remote_command_flags_and_inbound_event_sanitizers_work() {
     assert_eq!(sanitize_seek_position(f64::NAN), None);
     assert_eq!(sanitize_seek_position(f64::INFINITY), None);
 
-    assert_eq!(DEFAULT_SKIP_INTERVAL_SECS, 10.0);
     assert_eq!(
-        sanitize_skip_interval(DEFAULT_SKIP_INTERVAL_SECS, true),
+        sanitize_skip_interval(DEFAULT_SEEK_STEP_SECS, true),
         Some(10.0)
     );
     assert_eq!(sanitize_skip_interval(15.0, false), Some(-15.0));
@@ -125,186 +113,57 @@ fn remote_command_flags_and_inbound_event_sanitizers_work() {
     assert_eq!(sanitize_skip_interval(f64::NAN, true), None);
 }
 
-async fn spawn_http_server(
-    handler: impl Fn(String) -> (String, Vec<u8>) + Send + Sync + 'static,
-) -> (String, Arc<AtomicUsize>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let hits_clone = Arc::clone(&hits);
-    let handler = Arc::new(handler);
+#[test]
+fn artwork_callback_synchronizes_under_shared_lock_without_dropping_fast_fetches() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
 
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let hits = Arc::clone(&hits_clone);
-            let handler = Arc::clone(&handler);
-            tokio::spawn(async move {
-                let mut req_buf = [0u8; 1024];
-                let n = socket.read(&mut req_buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(&req_buf[..n]);
-                let path = req
-                    .lines()
-                    .next()
-                    .and_then(|line| line.split_whitespace().nth(1))
-                    .unwrap_or("/")
-                    .to_owned();
-                hits.fetch_add(1, Ordering::SeqCst);
-                let (head, body) = handler(path);
-                let _ = socket.write_all(head.as_bytes()).await;
-                let _ = socket.write_all(&body).await;
-                let _ = socket.shutdown().await;
-            });
-        }
+    let loader = ArtworkLoader::with_fetcher(rt.handle().clone(), |url| {
+        Box::pin(async move {
+            Ok(ArtworkData {
+                url,
+                bytes: vec![1, 2, 3, 4],
+                content_type: Some("image/png".into()),
+            })
+        })
     });
 
-    (format!("http://{addr}"), hits)
-}
+    #[derive(Default)]
+    struct Shared {
+        active: bool,
+        artwork_gen: u64,
+        delivered: Option<Vec<u8>>,
+    }
 
-#[tokio::test]
-async fn fetch_bounded_bytes_enforces_status_and_size_caps() {
-    let (base, _hits) = spawn_http_server(|path| match path.as_str() {
-        "/ok.png" => {
-            let body = b"PNGDATA".to_vec();
-            (
-                format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                ),
-                body,
+    let shared = Arc::new(Mutex::new(Shared::default()));
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+
+    {
+        // Mirrors MacOsBackend::set_metadata: hold `shared` while calling `loader.request`.
+        let mut state = shared.lock().unwrap();
+        state.active = true;
+        let shared_cb = Arc::clone(&shared);
+        let generation = loader
+            .request(
+                "https://img.example/instant.png",
+                move |generation, data| {
+                    let mut state = shared_cb.lock().unwrap();
+                    if state.active && state.artwork_gen == generation {
+                        state.delivered = Some(data.bytes);
+                    }
+                    let _ = done_tx.send(());
+                },
             )
-        }
-        "/too-big-header.png" => (
-            "HTTP/1.1 200 OK\r\nContent-Length: 9999\r\nConnection: close\r\n\r\n".into(),
-            vec![0u8; 32],
-        ),
-        "/too-big-stream.png" => (
-            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".into(),
-            vec![7u8; 64],
-        ),
-        _ => (
-            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
-            Vec::new(),
-        ),
-    })
-    .await;
+            .unwrap();
+        // Even if the spawned task finishes immediately while we still hold the lock,
+        // it waits on `shared.lock()` until `artwork_gen` is recorded here.
+        std::thread::sleep(Duration::from_millis(20));
+        state.artwork_gen = generation;
+    }
 
-    let client = reqwest::Client::new();
-    assert_eq!(MAX_ARTWORK_BYTES, 5 * 1024 * 1024);
-    assert_eq!(
-        fetch_bounded_bytes(&client, &format!("{base}/ok.png"), 32).await,
-        Some(b"PNGDATA".to_vec())
-    );
-    assert_eq!(
-        fetch_bounded_bytes(&client, &format!("{base}/too-big-header.png"), 32).await,
-        None
-    );
-    assert_eq!(
-        fetch_bounded_bytes(&client, &format!("{base}/too-big-stream.png"), 32).await,
-        None
-    );
-    assert_eq!(
-        fetch_bounded_bytes(&client, &format!("{base}/missing.png"), 32).await,
-        None
-    );
-    assert_eq!(
-        fetch_bounded_bytes(&client, "file:///etc/passwd", 32).await,
-        None
-    );
-}
-
-#[tokio::test]
-async fn artwork_loader_deduplicates_and_cancels_on_video_change_or_clear() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let slow_entered = Arc::new(Notify::new());
-    let release_slow = Arc::new(Notify::new());
-    let hits = Arc::new(AtomicUsize::new(0));
-    let (entered_srv, release_srv, hits_srv) = (
-        Arc::clone(&slow_entered),
-        Arc::clone(&release_slow),
-        Arc::clone(&hits),
-    );
-
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let (entered, release, hits) = (
-                Arc::clone(&entered_srv),
-                Arc::clone(&release_srv),
-                Arc::clone(&hits_srv),
-            );
-            tokio::spawn(async move {
-                let mut req_buf = [0u8; 1024];
-                let n = socket.read(&mut req_buf).await.unwrap_or(0);
-                let path = String::from_utf8_lossy(&req_buf[..n])
-                    .lines()
-                    .next()
-                    .and_then(|line| line.split_whitespace().nth(1))
-                    .unwrap_or("/")
-                    .to_owned();
-                hits.fetch_add(1, Ordering::SeqCst);
-                if path == "/slow.png" {
-                    entered.notify_one();
-                    release.notified().await;
-                }
-                let body = path.as_bytes().to_vec();
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = socket.write_all(head.as_bytes()).await;
-                let _ = socket.write_all(&body).await;
-                let _ = socket.shutdown().await;
-            });
-        }
-    });
-
-    let base = format!("http://{addr}");
-    let mut loader = ArtworkLoader::with_handle(tokio::runtime::Handle::current(), 1024);
-    let (tx, mut rx) = mpsc::unbounded_channel();
-
-    // Start slow request for Video A, then immediately switch to Video B.
-    let tx_a = tx.clone();
-    let gen_a = loader.request(Some(&format!("{base}/slow.png")), move |g, b| {
-        let _ = tx_a.send((g, b));
-    });
-    assert_eq!(gen_a, Some(1));
-
-    // Wait until Video A's request is genuinely in-flight on the server.
-    tokio::time::timeout(Duration::from_secs(3), slow_entered.notified())
-        .await
-        .unwrap();
-
-    // Duplicate URL for Video A must not re-fetch.
-    assert_eq!(
-        loader.request(Some(&format!("{base}/slow.png")), |_, _| {}),
-        None
-    );
-
-    let tx_b = tx.clone();
-    let gen_b = loader.request(Some(&format!("{base}/fast.png")), move |g, b| {
-        let _ = tx_b.send((g, b));
-    });
-    assert_eq!(gen_b, Some(2));
-    release_slow.notify_waiters();
-
-    let (delivered_gen, delivered_bytes) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(delivered_gen, 2);
-    assert_eq!(delivered_bytes, b"/fast.png");
-
-    // Request another slow image, then clear/cancel before it completes.
-    let tx_c = tx.clone();
-    let gen_c = loader.request(Some(&format!("{base}/slow.png")), move |g, b| {
-        let _ = tx_c.send((g, b));
-    });
-    assert_eq!(gen_c, Some(3));
-    assert_eq!(loader.cancel(), 4);
-    release_slow.notify_waiters();
-
-    assert!(tokio::time::timeout(Duration::from_millis(150), rx.recv())
-        .await
-        .is_err());
-    assert!(hits.load(Ordering::SeqCst) >= 2);
+    done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(shared.lock().unwrap().delivered, Some(vec![1, 2, 3, 4]));
 }

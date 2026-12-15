@@ -3,9 +3,6 @@
 
 use super::{MediaCapabilities, MediaMetadata, PlaybackStatus, TimelineState};
 
-/// Preferred skip interval (seconds) advertised to macOS Control Center skip controls.
-pub(crate) const DEFAULT_SKIP_INTERVAL_SECS: f64 = 10.0;
-
 /// Platform-neutral mirror of `MPNowPlayingPlaybackState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MacPlaybackState {
@@ -74,32 +71,20 @@ impl RemoteCommandFlags {
 /// Computes the `MPNowPlayingInfoPropertyPlaybackRate` value.
 ///
 /// macOS advances the Control Center elapsed-time scrubber using this rate, so it must be
-/// `0.0` whenever playback is paused or stopped.
+/// `0.0` whenever playback is paused or stopped. `timeline.rate` is pre-sanitized by `state.rs`.
 pub(crate) fn effective_playback_rate(status: PlaybackStatus, rate: f64) -> f64 {
     match status {
-        PlaybackStatus::Playing => {
-            if rate.is_finite() && rate > 0.0 {
-                rate
-            } else {
-                1.0
-            }
-        }
+        PlaybackStatus::Playing => rate,
         PlaybackStatus::Paused | PlaybackStatus::Stopped => 0.0,
     }
 }
 
-/// Maps Media Session metadata, status, and timeline into a `NowPlayingSnapshot`.
+/// Maps pre-sanitized Media Session metadata, status, and timeline into a `NowPlayingSnapshot`.
 pub(crate) fn build_now_playing_snapshot(
     metadata: &MediaMetadata,
     status: PlaybackStatus,
     timeline: TimelineState,
 ) -> NowPlayingSnapshot {
-    let elapsed_secs = if timeline.position_secs.is_finite() && timeline.position_secs >= 0.0 {
-        timeline.position_secs
-    } else {
-        0.0
-    };
-    let duration_secs = timeline.duration_secs.filter(|d| d.is_finite() && *d > 0.0);
     let artist = metadata
         .artist
         .as_deref()
@@ -110,8 +95,8 @@ pub(crate) fn build_now_playing_snapshot(
     NowPlayingSnapshot {
         title: metadata.title.clone(),
         artist,
-        duration_secs,
-        elapsed_secs,
+        duration_secs: timeline.duration_secs,
+        elapsed_secs: timeline.position_secs,
         playback_rate: effective_playback_rate(status, timeline.rate),
         playback_state: MacPlaybackState::from(status),
     }

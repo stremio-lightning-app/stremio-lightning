@@ -12,35 +12,26 @@ use objc2_app_kit::NSImage;
 use objc2_foundation::{
     NSArray, NSData, NSDictionary, NSMutableDictionary, NSNumber, NSSize, NSString,
 };
-use objc2_media_player::{
-    MPChangePlaybackPositionCommandEvent, MPMediaItemArtwork, MPMediaItemPropertyArtist,
-    MPMediaItemPropertyArtwork, MPMediaItemPropertyPlaybackDuration, MPMediaItemPropertyTitle,
-    MPNowPlayingInfoCenter, MPNowPlayingInfoPropertyElapsedPlaybackTime,
-    MPNowPlayingInfoPropertyPlaybackRate, MPNowPlayingPlaybackState, MPRemoteCommand,
-    MPRemoteCommandCenter, MPRemoteCommandEvent, MPRemoteCommandHandlerStatus,
-    MPSkipIntervalCommandEvent,
-};
+use objc2_media_player as mp;
 
 use super::artwork::ArtworkLoader;
 use super::macos_state::{
     build_now_playing_snapshot, sanitize_seek_position, sanitize_skip_interval, MacPlaybackState,
-    RemoteCommandFlags, DEFAULT_SKIP_INTERVAL_SECS,
+    RemoteCommandFlags,
 };
 use super::{
     CommandHandler, MediaCapabilities, MediaCommand, MediaControlsBackend, MediaMetadata,
-    PlaybackStatus, TimelineState,
+    PlaybackStatus, TimelineState, DEFAULT_SEEK_STEP_SECS,
 };
 
-struct SendArtwork(Retained<MPMediaItemArtwork>);
-
+struct SendArtwork(Retained<mp::MPMediaItemArtwork>);
 // SAFETY: `MPMediaItemArtwork` is immutable once constructed and only read under `shared`'s mutex.
 unsafe impl Send for SendArtwork {}
 
 struct CommandTarget {
-    command: Retained<MPRemoteCommand>,
+    command: Retained<mp::MPRemoteCommand>,
     target: Retained<AnyObject>,
 }
-
 // SAFETY: Opaque tokens registered with `MPRemoteCommandCenter` and only removed on `Drop`.
 unsafe impl Send for CommandTarget {}
 
@@ -62,12 +53,12 @@ pub struct MacOsBackend {
 }
 
 impl MacOsBackend {
-    pub fn new(on_command: CommandHandler) -> Self {
+    pub fn new(handle: tokio::runtime::Handle, on_command: CommandHandler) -> Self {
         let targets = register_commands(&on_command);
-        apply_command_flags(RemoteCommandFlags::disabled());
+        apply_commands(RemoteCommandFlags::disabled(), Some(DEFAULT_SEEK_STEP_SECS));
         Self {
             shared: Arc::new(Mutex::new(MacOsState::default())),
-            artwork_loader: ArtworkLoader::new(),
+            artwork_loader: ArtworkLoader::new(handle),
             targets,
         }
     }
@@ -75,25 +66,35 @@ impl MacOsBackend {
 
 impl MediaControlsBackend for MacOsBackend {
     fn set_metadata(&mut self, metadata: &MediaMetadata) {
-        let shared_cb = Arc::clone(&self.shared);
-        let url_changed_gen =
-            self.artwork_loader
-                .request(metadata.artwork_url.as_deref(), move |gen, bytes| {
-                    let Some(artwork) = build_artwork(&bytes) else {
-                        return;
-                    };
-                    let mut state = shared_cb.lock().unwrap();
-                    if state.active && state.artwork_gen == gen {
-                        state.artwork = Some(SendArtwork(artwork));
-                        publish_now_playing(&state);
-                    }
-                });
-
+        // Hold `shared` across `artwork_loader.request` so a fast async fetch cannot complete
+        // and inspect `state.active`/`state.artwork_gen` before we record the new generation.
         let mut state = self.shared.lock().unwrap();
         state.active = true;
         state.metadata = metadata.clone();
-        if let Some(gen) = url_changed_gen {
-            state.artwork_gen = gen;
+
+        let https_url = metadata
+            .artwork_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| u.starts_with("https://"));
+
+        if let Some(url) = https_url {
+            let shared_cb = Arc::clone(&self.shared);
+            if let Some(generation) = self.artwork_loader.request(url, move |generation, data| {
+                let Some(artwork) = build_artwork(&data.bytes) else {
+                    return;
+                };
+                let mut state = shared_cb.lock().unwrap();
+                if state.active && state.artwork_gen == generation {
+                    state.artwork = Some(SendArtwork(artwork));
+                    publish_now_playing(&state);
+                }
+            }) {
+                state.artwork_gen = generation;
+                state.artwork = None;
+            }
+        } else {
+            state.artwork_gen = self.artwork_loader.clear();
             state.artwork = None;
         }
         publish_now_playing(&state);
@@ -108,21 +109,27 @@ impl MediaControlsBackend for MacOsBackend {
     }
 
     fn set_capabilities(&mut self, capabilities: MediaCapabilities) {
-        apply_command_flags(RemoteCommandFlags::for_active(capabilities));
+        apply_commands(
+            RemoteCommandFlags::for_active(capabilities),
+            Some(capabilities.seek_step_secs),
+        );
     }
 
     fn set_volume(&mut self, _volume: f64) {}
 
     fn clear(&mut self) {
-        let gen = self.artwork_loader.cancel();
         {
             let mut state = self.shared.lock().unwrap();
             state.active = false;
             state.artwork = None;
-            state.artwork_gen = gen;
+            state.artwork_gen = self.artwork_loader.clear();
         }
-        clear_now_playing();
-        apply_command_flags(RemoteCommandFlags::disabled());
+        unsafe {
+            let center = mp::MPNowPlayingInfoCenter::defaultCenter();
+            center.setNowPlayingInfo(None);
+            center.setPlaybackState(mp::MPNowPlayingPlaybackState::Stopped);
+        }
+        apply_commands(RemoteCommandFlags::disabled(), None);
     }
 }
 
@@ -142,159 +149,134 @@ fn publish_now_playing(state: &MacOsState) {
     unsafe {
         if !snap.title.is_empty() {
             let title = NSString::from_str(&snap.title);
-            dict.insert(MPMediaItemPropertyTitle, &*title);
+            dict.insert(mp::MPMediaItemPropertyTitle, &*title);
         }
         if let Some(artist) = &snap.artist {
-            let artist_ns = NSString::from_str(artist);
-            dict.insert(MPMediaItemPropertyArtist, &*artist_ns);
+            let artist = NSString::from_str(artist);
+            dict.insert(mp::MPMediaItemPropertyArtist, &*artist);
         }
         if let Some(duration) = snap.duration_secs {
-            let duration_ns = NSNumber::numberWithDouble(duration);
-            dict.insert(MPMediaItemPropertyPlaybackDuration, &*duration_ns);
+            let n = NSNumber::numberWithDouble(duration);
+            dict.insert(mp::MPMediaItemPropertyPlaybackDuration, &*n);
         }
-        let elapsed_ns = NSNumber::numberWithDouble(snap.elapsed_secs);
-        dict.insert(MPNowPlayingInfoPropertyElapsedPlaybackTime, &*elapsed_ns);
-        let rate_ns = NSNumber::numberWithDouble(snap.playback_rate);
-        dict.insert(MPNowPlayingInfoPropertyPlaybackRate, &*rate_ns);
+        let elapsed = NSNumber::numberWithDouble(snap.elapsed_secs);
+        dict.insert(mp::MPNowPlayingInfoPropertyElapsedPlaybackTime, &*elapsed);
+        let rate = NSNumber::numberWithDouble(snap.playback_rate);
+        dict.insert(mp::MPNowPlayingInfoPropertyPlaybackRate, &*rate);
         if let Some(artwork) = &state.artwork {
-            dict.insert(MPMediaItemPropertyArtwork, &*artwork.0);
+            dict.insert(mp::MPMediaItemPropertyArtwork, &*artwork.0);
         }
 
         let info: &NSDictionary<NSString, AnyObject> = &dict;
-        let center = MPNowPlayingInfoCenter::defaultCenter();
+        let center = mp::MPNowPlayingInfoCenter::defaultCenter();
         center.setNowPlayingInfo(Some(info));
         center.setPlaybackState(match snap.playback_state {
-            MacPlaybackState::Playing => MPNowPlayingPlaybackState::Playing,
-            MacPlaybackState::Paused => MPNowPlayingPlaybackState::Paused,
-            MacPlaybackState::Stopped => MPNowPlayingPlaybackState::Stopped,
+            MacPlaybackState::Playing => mp::MPNowPlayingPlaybackState::Playing,
+            MacPlaybackState::Paused => mp::MPNowPlayingPlaybackState::Paused,
+            MacPlaybackState::Stopped => mp::MPNowPlayingPlaybackState::Stopped,
         });
     }
 }
 
-fn clear_now_playing() {
-    unsafe {
-        let center = MPNowPlayingInfoCenter::defaultCenter();
-        center.setNowPlayingInfo(None);
-        center.setPlaybackState(MPNowPlayingPlaybackState::Stopped);
-    }
-}
-
-fn build_artwork(bytes: &[u8]) -> Option<Retained<MPMediaItemArtwork>> {
+fn build_artwork(bytes: &[u8]) -> Option<Retained<mp::MPMediaItemArtwork>> {
     let data = NSData::with_bytes(bytes);
     let image = NSImage::initWithData(NSImage::alloc(), &data)?;
     let size = image.size();
-    if !size.width.is_finite()
-        || !size.height.is_finite()
-        || size.width <= 0.0
-        || size.height <= 0.0
-    {
+    let valid =
+        size.width.is_finite() && size.height.is_finite() && size.width > 0.0 && size.height > 0.0;
+    if !valid {
         return None;
     }
-    let block = RcBlock::new(move |_requested: NSSize| NonNull::from(&*image));
-    let artwork = unsafe {
-        MPMediaItemArtwork::initWithBoundsSize_requestHandler(
-            MPMediaItemArtwork::alloc(),
+    let block = RcBlock::new(move |_: NSSize| NonNull::from(&*image));
+    Some(unsafe {
+        mp::MPMediaItemArtwork::initWithBoundsSize_requestHandler(
+            mp::MPMediaItemArtwork::alloc(),
             size,
             &block,
         )
-    };
-    Some(artwork)
+    })
+}
+
+fn add_target(
+    command: Retained<mp::MPRemoteCommand>,
+    on_command: &CommandHandler,
+    map: impl Fn(&mp::MPRemoteCommandEvent) -> Option<MediaCommand> + 'static,
+) -> CommandTarget {
+    let h = Arc::clone(on_command);
+    let block = RcBlock::new(move |ev: NonNull<mp::MPRemoteCommandEvent>| {
+        match map(unsafe { ev.as_ref() }) {
+            Some(cmd) => {
+                h(cmd);
+                mp::MPRemoteCommandHandlerStatus::Success
+            }
+            None => mp::MPRemoteCommandHandlerStatus::CommandFailed,
+        }
+    });
+    let target = unsafe { command.addTargetWithHandler(&block) };
+    CommandTarget { command, target }
 }
 
 fn register_commands(on_command: &CommandHandler) -> Vec<CommandTarget> {
+    let center = unsafe { mp::MPRemoteCommandCenter::sharedCommandCenter() };
     let mut targets = Vec::with_capacity(9);
-    unsafe {
-        let center = MPRemoteCommandCenter::sharedCommandCenter();
+    for (cmd, media_cmd) in [
+        (unsafe { center.playCommand() }, MediaCommand::Play),
+        (unsafe { center.pauseCommand() }, MediaCommand::Pause),
+        (
+            unsafe { center.togglePlayPauseCommand() },
+            MediaCommand::PlayPause,
+        ),
+        (unsafe { center.stopCommand() }, MediaCommand::Stop),
+        (unsafe { center.nextTrackCommand() }, MediaCommand::Next),
+        (
+            unsafe { center.previousTrackCommand() },
+            MediaCommand::Previous,
+        ),
+    ] {
+        targets.push(add_target(cmd, on_command, move |_| Some(media_cmd)));
+    }
 
-        for (cmd, media_cmd) in [
-            (center.playCommand(), MediaCommand::Play),
-            (center.pauseCommand(), MediaCommand::Pause),
-            (center.togglePlayPauseCommand(), MediaCommand::PlayPause),
-            (center.stopCommand(), MediaCommand::Stop),
-            (center.nextTrackCommand(), MediaCommand::Next),
-            (center.previousTrackCommand(), MediaCommand::Previous),
-        ] {
-            let handler = Arc::clone(on_command);
-            let block = RcBlock::new(move |_event: NonNull<MPRemoteCommandEvent>| {
-                handler(media_cmd);
-                MPRemoteCommandHandlerStatus::Success
-            });
-            let target = cmd.addTargetWithHandler(&block);
-            targets.push(CommandTarget {
-                command: cmd,
-                target,
-            });
-        }
+    let pos_cmd = unsafe { center.changePlaybackPositionCommand() }.into_super();
+    targets.push(add_target(pos_cmd, on_command, |ev| {
+        let raw = ev
+            .downcast_ref::<mp::MPChangePlaybackPositionCommandEvent>()
+            .map(|e| unsafe { e.positionTime() })?;
+        sanitize_seek_position(raw).map(MediaCommand::Seek)
+    }));
 
-        let pos_cmd = center.changePlaybackPositionCommand();
-        let pos_handler = Arc::clone(on_command);
-        let pos_block = RcBlock::new(move |event: NonNull<MPRemoteCommandEvent>| {
-            let pos = unsafe {
-                event
-                    .as_ref()
-                    .downcast_ref::<MPChangePlaybackPositionCommandEvent>()
-                    .map(|e| e.positionTime())
-            };
-            let Some(pos) = pos.and_then(sanitize_seek_position) else {
-                return MPRemoteCommandHandlerStatus::CommandFailed;
-            };
-            pos_handler(MediaCommand::Seek(pos));
-            MPRemoteCommandHandlerStatus::Success
-        });
-        let pos_target = pos_cmd.addTargetWithHandler(&pos_block);
-        targets.push(CommandTarget {
-            command: pos_cmd.into_super(),
-            target: pos_target,
-        });
-
-        let interval = NSNumber::numberWithDouble(DEFAULT_SKIP_INTERVAL_SECS);
-        let intervals = NSArray::from_slice(&[&*interval]);
-        for (skip_cmd, forward) in [
-            (center.skipForwardCommand(), true),
-            (center.skipBackwardCommand(), false),
-        ] {
-            skip_cmd.setPreferredIntervals(&intervals);
-            let handler = Arc::clone(on_command);
-            let block = RcBlock::new(move |event: NonNull<MPRemoteCommandEvent>| {
-                let raw = unsafe {
-                    event
-                        .as_ref()
-                        .downcast_ref::<MPSkipIntervalCommandEvent>()
-                        .map(|e| e.interval())
-                };
-                let Some(delta) = raw.and_then(|i| sanitize_skip_interval(i, forward)) else {
-                    return MPRemoteCommandHandlerStatus::CommandFailed;
-                };
-                handler(MediaCommand::SeekBy(delta));
-                MPRemoteCommandHandlerStatus::Success
-            });
-            let target = skip_cmd.addTargetWithHandler(&block);
-            targets.push(CommandTarget {
-                command: skip_cmd.into_super(),
-                target,
-            });
-        }
+    for (skip_cmd, forward) in [
+        (unsafe { center.skipForwardCommand() }.into_super(), true),
+        (unsafe { center.skipBackwardCommand() }.into_super(), false),
+    ] {
+        targets.push(add_target(skip_cmd, on_command, move |ev| {
+            let raw = ev
+                .downcast_ref::<mp::MPSkipIntervalCommandEvent>()
+                .map(|e| unsafe { e.interval() })?;
+            sanitize_skip_interval(raw, forward).map(MediaCommand::SeekBy)
+        }));
     }
     targets
 }
 
-fn apply_command_flags(flags: RemoteCommandFlags) {
+fn apply_commands(flags: RemoteCommandFlags, skip_step_secs: Option<f64>) {
     unsafe {
-        let center = MPRemoteCommandCenter::sharedCommandCenter();
-        center.playCommand().setEnabled(flags.play);
-        center.pauseCommand().setEnabled(flags.pause);
-        center
-            .togglePlayPauseCommand()
+        let c = mp::MPRemoteCommandCenter::sharedCommandCenter();
+        if let Some(step) = skip_step_secs {
+            let n = NSNumber::numberWithDouble(step);
+            let intervals = NSArray::from_slice(&[&*n]);
+            c.skipForwardCommand().setPreferredIntervals(&intervals);
+            c.skipBackwardCommand().setPreferredIntervals(&intervals);
+        }
+        c.playCommand().setEnabled(flags.play);
+        c.pauseCommand().setEnabled(flags.pause);
+        c.togglePlayPauseCommand()
             .setEnabled(flags.toggle_play_pause);
-        center.stopCommand().setEnabled(flags.stop);
-        center.nextTrackCommand().setEnabled(flags.next_track);
-        center
-            .previousTrackCommand()
-            .setEnabled(flags.previous_track);
-        center
-            .changePlaybackPositionCommand()
+        c.stopCommand().setEnabled(flags.stop);
+        c.nextTrackCommand().setEnabled(flags.next_track);
+        c.previousTrackCommand().setEnabled(flags.previous_track);
+        c.changePlaybackPositionCommand()
             .setEnabled(flags.change_playback_position);
-        center.skipForwardCommand().setEnabled(flags.skip_forward);
-        center.skipBackwardCommand().setEnabled(flags.skip_backward);
+        c.skipForwardCommand().setEnabled(flags.skip_forward);
+        c.skipBackwardCommand().setEnabled(flags.skip_backward);
     }
 }
