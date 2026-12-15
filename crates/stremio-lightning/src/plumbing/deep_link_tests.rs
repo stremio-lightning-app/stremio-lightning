@@ -119,3 +119,15 @@ fn existing_subtitle_file_on_disk_classifies_as_subtitle_not_media() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(classified, Some(DeepLink::SubtitleFile(path)));
 }
+
+#[test]
+fn dropped_path_ignores_existing_non_media_files() {
+    let path = std::env::temp_dir().join(format!(
+        "stremio_lightning_drop_test_{}.txt",
+        std::process::id()
+    ));
+    std::fs::write(&path, "notes").expect("write temp txt");
+    let dropped = classify_dropped_path(path.clone());
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(dropped, None);
+}

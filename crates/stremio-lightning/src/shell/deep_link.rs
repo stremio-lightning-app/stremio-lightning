@@ -34,8 +34,10 @@ pub(crate) fn handle_targets(window: &MainWindow, wiring: &Wiring, targets: &[St
 }
 
 pub(crate) fn handle_dropped_path(window: &MainWindow, wiring: &Wiring, path: PathBuf) {
-    tray::focus_window(window);
-    let Some(target) = deep_link::classify_path(path.clone()) else {
+    if window.global::<crate::ProfilesUi>().get_pin_modal_open() {
+        return;
+    }
+    let Some(target) = deep_link::classify_dropped_path(path.clone()) else {
         wiring.app.logs().record(
             logs::Source::App,
             "DeepLink",
@@ -44,11 +46,12 @@ pub(crate) fn handle_dropped_path(window: &MainWindow, wiring: &Wiring, path: Pa
         );
         return;
     };
+    tray::focus_window(window);
     dispatch_one(window, wiring, target);
 }
 
 pub(crate) fn drop_hint(path: &Path, playing: bool) -> &'static str {
-    match deep_link::classify_path(path.to_path_buf()) {
+    match deep_link::classify_dropped_path(path.to_path_buf()) {
         Some(DeepLink::SubtitleFile(_)) if playing => "Drop to load subtitles",
         Some(DeepLink::SubtitleFile(_)) => "Open a video to load subtitles",
         Some(DeepLink::TorrentFile(_)) => "Drop to play torrent",
@@ -187,10 +190,10 @@ fn load_subtitle_file(window: &MainWindow, wiring: &Wiring, path: &Path) {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("External subtitles");
-    match wiring.video.add_subtitles(target, title, "") {
+    match wiring.video.add_subtitles(target, title, "Local") {
         Ok(()) => {
             *wiring.subtitle_auto.lock().unwrap() = true;
-            *wiring.subtitle_choice.lock().unwrap() = SubtitleChoice::picked("", true);
+            *wiring.subtitle_choice.lock().unwrap() = SubtitleChoice::picked("Local", true);
             wiring.say(&format!("Loaded subtitles: {title}"));
         }
         Err(err) => {

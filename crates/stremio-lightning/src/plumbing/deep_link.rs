@@ -164,7 +164,7 @@ fn parse_magnet(raw: &str) -> Option<DeepLink> {
     })
 }
 
-pub fn classify_path(path: PathBuf) -> Option<DeepLink> {
+pub fn classify_dropped_path(path: PathBuf) -> Option<DeepLink> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -173,9 +173,15 @@ pub fn classify_path(path: PathBuf) -> Option<DeepLink> {
         Some("torrent") => Some(DeepLink::TorrentFile(path)),
         Some(ext) if SUBTITLE_EXTENSIONS.contains(&ext) => Some(DeepLink::SubtitleFile(path)),
         Some(ext) if MEDIA_EXTENSIONS.contains(&ext) => Some(DeepLink::LocalMedia(path)),
-        _ if path.is_file() => Some(DeepLink::LocalMedia(path)),
         _ => None,
     }
+}
+
+pub fn classify_path(path: PathBuf) -> Option<DeepLink> {
+    if let Some(link) = classify_dropped_path(path.clone()) {
+        return Some(link);
+    }
+    path.is_file().then_some(DeepLink::LocalMedia(path))
 }
 
 fn decode_btih(s: &str) -> Option<[u8; 20]> {
