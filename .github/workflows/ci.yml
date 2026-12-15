@@ -27,10 +27,10 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
-  linux-check:
-    name: Linux (fmt, clippy)
+  linux:
+    name: Linux (fmt, clippy, test)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     container:
       image: ghcr.io/stremio-lightning-app/stremio-lightning/ci-linux:latest
       credentials:
@@ -63,13 +63,14 @@ jobs:
         with:
           cache-workspace-crates: false
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Clear cached Stremio UI artifacts
         shell: bash
         run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
 
-      - name: Stremio UI cache
-        id: ui-cache
+      - name: Stremio UI cache (master)
+        if: github.ref == 'refs/heads/master'
         uses: actions/cache@v4
         with:
           path: |
@@ -78,7 +79,19 @@ jobs:
             target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
-          key: ui-${{ runner.os }}-${{ runner.arch }}-check-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
+
+      - name: Restore Stremio UI cache (PR)
+        if: github.ref != 'refs/heads/master'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/debug/build/stremio-ui
+            target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
+            target/debug/deps/libstremio_ui-*
+            target/debug/deps/stremio_ui-*
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -86,66 +99,13 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets
 
-  linux-test:
-    name: Linux (test)
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    container:
-      image: ghcr.io/stremio-lightning-app/stremio-lightning/ci-linux:latest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Pin Slint UI timestamps for cache reuse
-        shell: bash
-        run: |
-          OID=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD:crates/stremio-ui HEAD:crates/stremio-lightning/ui | git hash-object --stdin)
-          STAMP=$(printf '%04d%02d%02d%02d%02d.%02d' \
-            $((2021 + 16#${OID:0:2} % 5)) \
-            $((1 + 16#${OID:2:2} % 12)) \
-            $((1 + 16#${OID:4:2} % 28)) \
-            $((16#${OID:6:2} % 24)) \
-            $((16#${OID:8:2} % 60)) \
-            $((16#${OID:10:2} % 60)))
-          find crates/stremio-ui crates/stremio-lightning/ui -depth -exec env TZ=UTC touch -t "$STAMP" {} +
-
-      - name: Record Rust toolchain key
-        id: rustc
-        run: echo "key=$(rustc -vV | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          cache-workspace-crates: false
-          cache-on-failure: true
-
-      - name: Clear cached Stremio UI artifacts
-        shell: bash
-        run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
-
-      - name: Stremio UI cache
-        id: ui-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            target/debug/build/stremio-ui
-            target/debug/build/stremio-ui-*
-            target/debug/.fingerprint/stremio-ui-*
-            target/debug/deps/libstremio_ui-*
-            target/debug/deps/stremio_ui-*
-          key: ui-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
       - name: Test
         run: cargo nextest run --workspace --profile ci
 
-  windows-check:
-    name: Windows (clippy)
+  windows:
+    name: Windows (clippy, test)
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -171,93 +131,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-          targets: x86_64-pc-windows-msvc
-
-      - name: Record Rust toolchain key
-        id: rustc
-        shell: pwsh
-        run: |
-          $k = ((rustc -vV) -join "`n") + "`n" | git hash-object --stdin
-          "key=$k" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-
-      - name: Use lld-link when available
-        shell: pwsh
-        run: |
-          if (Get-Command lld-link -ErrorAction SilentlyContinue) {
-            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Append
-          }
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          cache-workspace-crates: false
-          cache-on-failure: true
-
-      - name: Clear cached Stremio UI artifacts
-        shell: pwsh
-        run: |
-          foreach ($p in "target/debug/build/stremio-ui", "target/debug/build/stremio-ui-*", "target/debug/.fingerprint/stremio-ui*", "target/debug/deps/libstremio_ui*", "target/debug/deps/stremio_ui*", "target/debug/incremental/stremio_ui*") {
-            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
-          }
-
-      - name: Stremio UI cache
-        id: ui-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            target/debug/build/stremio-ui
-            target/debug/build/stremio-ui-*
-            target/debug/.fingerprint/stremio-ui-*
-            target/debug/deps/libstremio_ui-*
-            target/debug/deps/stremio_ui-*
-          key: ui-${{ runner.os }}-${{ runner.arch }}-check-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
-      - name: Cache Windows shell dependencies
-        id: windows-shell-deps-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            crates/stremio-lightning/resources
-            crates/stremio-lightning/mpv-dev
-          key: windows-shell-deps-${{ hashFiles('scripts/download-windows-shell-deps.sh') }}
-
-      - name: Download Windows shell dependencies
-        if: steps.windows-shell-deps-cache.outputs.cache-hit != 'true'
-        run: cargo xtask setup-windows
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets
-
-  windows-test:
-    name: Windows (test)
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Pin Slint UI timestamps for cache reuse
-        shell: pwsh
-        run: |
-          $oid = ((git rev-parse HEAD:crates/stremio-ui HEAD:crates/stremio-lightning/ui) -join "`n") + "`n" | git hash-object --stdin
-          $dt = [DateTime]::new(
-            2021 + ([Convert]::ToInt32($oid.Substring(0, 2), 16) % 5),
-            1 + ([Convert]::ToInt32($oid.Substring(2, 2), 16) % 12),
-            1 + ([Convert]::ToInt32($oid.Substring(4, 2), 16) % 28),
-            ([Convert]::ToInt32($oid.Substring(6, 2), 16) % 24),
-            ([Convert]::ToInt32($oid.Substring(8, 2), 16) % 60),
-            ([Convert]::ToInt32($oid.Substring(10, 2), 16) % 60),
-            [DateTimeKind]::Utc
-          )
-          Get-ChildItem -Recurse -Path crates/stremio-ui, crates/stremio-lightning/ui | ForEach-Object { $_.LastWriteTimeUtc = $dt }
-          Get-Item crates/stremio-ui, crates/stremio-lightning/ui | ForEach-Object { $_.LastWriteTimeUtc = $dt }
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
           targets: x86_64-pc-windows-msvc
 
       - name: Record Rust toolchain key
@@ -282,6 +155,7 @@ jobs:
         with:
           cache-workspace-crates: false
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Clear cached Stremio UI artifacts
         shell: pwsh
@@ -290,8 +164,8 @@ jobs:
             if (Test-Path $p) { Remove-Item -Recurse -Force $p }
           }
 
-      - name: Stremio UI cache
-        id: ui-cache
+      - name: Stremio UI cache (master)
+        if: github.ref == 'refs/heads/master'
         uses: actions/cache@v4
         with:
           path: |
@@ -300,7 +174,19 @@ jobs:
             target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
-          key: ui-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
+
+      - name: Restore Stremio UI cache (PR)
+        if: github.ref != 'refs/heads/master'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/debug/build/stremio-ui
+            target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
+            target/debug/deps/libstremio_ui-*
+            target/debug/deps/stremio_ui-*
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
 
       - name: Cache Windows shell dependencies
         id: windows-shell-deps-cache
@@ -321,69 +207,16 @@ jobs:
         shell: pwsh
         run: Add-Content -Path $env:GITHUB_PATH -Value "$env:GITHUB_WORKSPACE\crates\stremio-lightning\resources"
 
-      - name: Test
-        run: cargo nextest run --workspace --profile ci
-
-  macos-check:
-    name: macOS (clippy)
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Pin Slint UI timestamps for cache reuse
-        run: |
-          OID=$(git rev-parse HEAD:crates/stremio-ui HEAD:crates/stremio-lightning/ui | git hash-object --stdin)
-          STAMP=$(printf '%04d%02d%02d%02d%02d.%02d' \
-            $((2021 + 16#${OID:0:2} % 5)) \
-            $((1 + 16#${OID:2:2} % 12)) \
-            $((1 + 16#${OID:4:2} % 28)) \
-            $((16#${OID:6:2} % 24)) \
-            $((16#${OID:8:2} % 60)) \
-            $((16#${OID:10:2} % 60)))
-          find crates/stremio-ui crates/stremio-lightning/ui -depth -exec env TZ=UTC touch -t "$STAMP" {} +
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-
-      - name: Record Rust toolchain key
-        id: rustc
-        run: echo "key=$(rustc -vV | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          shared-key: macos-check-v2
-          cache-workspace-crates: false
-          cache-on-failure: false
-
-      - name: Clear cached Stremio UI artifacts
-        shell: bash
-        run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
-
-      - name: Stremio UI cache
-        id: ui-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            target/debug/build/stremio-ui
-            target/debug/build/stremio-ui-*
-            target/debug/.fingerprint/stremio-ui-*
-            target/debug/deps/libstremio_ui-*
-            target/debug/deps/stremio_ui-*
-          key: ui-${{ runner.os }}-${{ runner.arch }}-check-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
-
       - name: Clippy
         run: cargo clippy --workspace --all-targets
 
-  macos-test:
-    name: macOS (test)
+      - name: Test
+        run: cargo nextest run --workspace --profile ci
+
+  macos:
+    name: macOS (clippy, test)
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -407,6 +240,8 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Record Rust toolchain key
         id: rustc
@@ -418,17 +253,17 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          # Reuse the existing macos dependency cache key while keeping macos-check isolated.
           shared-key: macos
           cache-workspace-crates: false
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Clear cached Stremio UI artifacts
         shell: bash
         run: rm -rf target/debug/build/stremio-ui target/debug/build/stremio-ui-* target/debug/.fingerprint/stremio-ui* target/debug/deps/libstremio_ui* target/debug/deps/stremio_ui* target/debug/incremental/stremio_ui*
 
-      - name: Stremio UI cache
-        id: ui-cache
+      - name: Stremio UI cache (master)
+        if: github.ref == 'refs/heads/master'
         uses: actions/cache@v4
         with:
           path: |
@@ -437,7 +272,19 @@ jobs:
             target/debug/.fingerprint/stremio-ui-*
             target/debug/deps/libstremio_ui-*
             target/debug/deps/stremio_ui-*
-          key: ui-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
+
+      - name: Restore Stremio UI cache (PR)
+        if: github.ref != 'refs/heads/master'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/debug/build/stremio-ui
+            target/debug/build/stremio-ui-*
+            target/debug/.fingerprint/stremio-ui-*
+            target/debug/deps/libstremio_ui-*
+            target/debug/deps/stremio_ui-*
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml', 'crates/stremio-ui/**', 'crates/stremio-lightning/ui/**') }}
 
       - name: Cache Homebrew downloads
         uses: actions/cache@v4
@@ -448,6 +295,9 @@ jobs:
 
       - name: Install libmpv
         run: brew install mpv
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
 
       - name: Test
         run: cargo nextest run --workspace --profile ci
