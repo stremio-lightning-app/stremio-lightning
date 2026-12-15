@@ -55,3 +55,11 @@ _Avoid_: Pin window, stay on top, PiP (when the full window is meant)
 **Media Session**:
 The operating system's active playback surface (hardware media keys, desktop media controls, and lock-screen overlay) bound to the currently open **Video**.
 _Avoid_: Now Playing (as a cross-platform name), MPRIS (as a cross-platform name), SMTC (as a cross-platform name)
+
+**Cast Device**:
+A discovered Chromecast or DLNA renderer on the local network that can play a **Video** remotely.
+_Avoid_: Receiver, target, sink, chromecast (as a generic)
+
+**Cast Session**:
+An active connection between Stremio Lightning and a **Cast Device** that controls remote playback of a **Video**.
+_Avoid_: Casting mode, remote session, mirror session
