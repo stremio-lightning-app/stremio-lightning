@@ -1,4 +1,4 @@
-//! Launch target and deep-link parsing (`stremio://`, `magnet:`, `.torrent`, local media).
+//! Launch target and deep-link parsing (`stremio://`, `magnet:`, `.torrent`, local media, subtitles).
 
 use std::path::PathBuf;
 
@@ -10,6 +10,8 @@ const MEDIA_EXTENSIONS: &[&str] = &[
     "mp4", "mkv", "avi", "webm", "mov", "m4v", "ts", "m2ts", "flv", "wmv", "mpg", "mpeg", "ogv",
     "3gp", "mp3", "flac", "wav", "ogg", "m4a",
 ];
+
+const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sub"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeepLink {
@@ -27,6 +29,7 @@ pub enum DeepLink {
     },
     TorrentFile(PathBuf),
     LocalMedia(PathBuf),
+    SubtitleFile(PathBuf),
 }
 
 /// Filters CLI arguments (skipping argv[0] and flags like `-psn_...` on macOS).
@@ -161,13 +164,14 @@ fn parse_magnet(raw: &str) -> Option<DeepLink> {
     })
 }
 
-fn classify_path(path: PathBuf) -> Option<DeepLink> {
+pub fn classify_path(path: PathBuf) -> Option<DeepLink> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase());
     match ext.as_deref() {
         Some("torrent") => Some(DeepLink::TorrentFile(path)),
+        Some(ext) if SUBTITLE_EXTENSIONS.contains(&ext) => Some(DeepLink::SubtitleFile(path)),
         Some(ext) if MEDIA_EXTENSIONS.contains(&ext) => Some(DeepLink::LocalMedia(path)),
         _ if path.is_file() => Some(DeepLink::LocalMedia(path)),
         _ => None,

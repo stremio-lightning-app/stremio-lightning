@@ -85,6 +85,12 @@ pub(crate) fn dispatch_deep_links(id: u64, window: &MainWindow, targets: &[Strin
     }
 }
 
+pub(crate) fn dispatch_dropped_file(id: u64, window: &MainWindow, path: std::path::PathBuf) {
+    if let Some(wiring) = lookup_shell(id) {
+        deep_link::handle_dropped_path(window, &wiring, path);
+    }
+}
+
 /// Attaches the desktop window, winit host, themes, video host, stream server, and callbacks to
 /// `app`, wiring `AppNotice` push notifications so zero polling timers are needed.
 pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::Handle) -> u64 {
@@ -216,6 +222,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
                     }
                 }
             },
+            move |window, path| dispatch_dropped_file(shell_id, window, path),
         );
         gamepad::register_bounds(bounds);
     }
