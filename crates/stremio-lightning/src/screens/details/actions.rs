@@ -8,6 +8,7 @@ use stremio_core::types::addon::ResourcePath;
 use stremio_core::types::rating::Rating;
 
 use super::meta_item;
+use crate::app::AppModelField;
 use crate::screens::videos::season_all_watched;
 use crate::AppRuntime;
 
@@ -112,6 +113,14 @@ pub(crate) fn open(runtime: &AppRuntime, id: &str, kind: &str, video_id: Option<
             stream_path,
             guess_stream: false,
         })),
+    });
+}
+
+/// Unloads `MetaDetails` so closing and reopening the same title reloads cleanly.
+pub(crate) fn unload(runtime: &AppRuntime) {
+    runtime.dispatch(RuntimeAction {
+        field: Some(AppModelField::MetaDetails),
+        action: Action::Unload,
     });
 }
 

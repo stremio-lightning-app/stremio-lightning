@@ -7,7 +7,7 @@ mod streams;
 use crate::plumbing::local_settings::LocalExtras;
 pub use crate::screens::videos::{Episode, Season};
 pub(crate) use actions::{
-    back_to_episodes, library_video_id, open, pick, rate, toggle_library, toggle_watched,
+    back_to_episodes, library_video_id, open, pick, rate, toggle_library, toggle_watched, unload,
 };
 pub use actions::{mark_season_watched, mark_video_watched};
 pub use stepper::{shown_pair, step, stepped_video, steps, Steps};

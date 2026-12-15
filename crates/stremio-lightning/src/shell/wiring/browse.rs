@@ -11,7 +11,7 @@ use stremio_core::runtime::RuntimeAction;
 use super::{active_screen_of, Wiring};
 use crate::app::{ActiveScreen, AppModelField, ScreenMask};
 use crate::plumbing::{external_player, links};
-use crate::screens::{discover, player};
+use crate::screens::{details, discover, player};
 use crate::MainWindow;
 
 struct ActionTarget {
@@ -188,6 +188,7 @@ impl Wiring {
         let screen = active_screen_of(&window);
         if screen != ActiveScreen::Details {
             Self::clear_details_ui(&window, false);
+            details::unload(self.app.runtime());
         }
         if screen != ActiveScreen::Search {
             let ui = window.global::<crate::SearchUi>();
