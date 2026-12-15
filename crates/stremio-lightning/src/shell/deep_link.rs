@@ -1,6 +1,6 @@
 //! Shell adapter for focusing the window and opening deep links / launch targets.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use slint::ComponentHandle;
 use stremio_core::models::player::Selected as PlayerSelected;
@@ -11,6 +11,7 @@ use url::Url;
 
 use crate::plumbing::deep_link::{self, DeepLink};
 use crate::plumbing::logs;
+use crate::screens::player::SubtitleChoice;
 use crate::screens::{addons, details, search};
 use crate::shell::tray;
 use crate::shell::wiring::Wiring;
@@ -29,6 +30,33 @@ pub(crate) fn handle_targets(window: &MainWindow, wiring: &Wiring, targets: &[St
             continue;
         };
         dispatch_one(window, wiring, target);
+    }
+}
+
+pub(crate) fn handle_dropped_path(window: &MainWindow, wiring: &Wiring, path: PathBuf) {
+    if window.global::<crate::ProfilesUi>().get_pin_modal_open() {
+        return;
+    }
+    let Some(target) = deep_link::classify_dropped_path(path.clone()) else {
+        wiring.app.logs().record(
+            logs::Source::App,
+            "DeepLink",
+            logs::Level::Warn,
+            &format!("ignored unrecognized dropped path: {}", path.display()),
+        );
+        return;
+    };
+    tray::focus_window(window);
+    dispatch_one(window, wiring, target);
+}
+
+pub(crate) fn drop_hint(path: &Path, playing: bool) -> &'static str {
+    match deep_link::classify_dropped_path(path.to_path_buf()) {
+        Some(DeepLink::SubtitleFile(_)) if playing => "Drop to load subtitles",
+        Some(DeepLink::SubtitleFile(_)) => "Open a video to load subtitles",
+        Some(DeepLink::TorrentFile(_)) => "Drop to play torrent",
+        Some(DeepLink::LocalMedia(_)) => "Drop to play file",
+        _ => "",
     }
 }
 
@@ -81,6 +109,7 @@ fn dispatch_one(window: &MainWindow, wiring: &Wiring, target: DeepLink) {
             }
         },
         DeepLink::LocalMedia(path) => open_local_media(wiring, &path),
+        DeepLink::SubtitleFile(path) => load_subtitle_file(window, wiring, &path),
     }
 }
 
@@ -135,6 +164,50 @@ fn open_local_media(wiring: &Wiring, path: &Path) {
     dispatch_player(wiring, stream);
 }
 
+fn load_subtitle_file(window: &MainWindow, wiring: &Wiring, path: &Path) {
+    // shortcut: simultaneous video+subtitle drop requires an active player; queue when multi-drop is needed
+    if !window.get_playing() {
+        wiring.say("Open a video before loading subtitles");
+        return;
+    }
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    };
+    let Some(target) = abs.to_str() else {
+        wiring.app.logs().record(
+            logs::Source::App,
+            "DeepLink",
+            logs::Level::Warn,
+            &format!("subtitle path is not valid UTF-8: {}", abs.display()),
+        );
+        return;
+    };
+    let title = abs
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("External subtitles");
+    match wiring.video.add_subtitles(target, title, "Local") {
+        Ok(()) => {
+            *wiring.subtitle_auto.lock().unwrap() = true;
+            *wiring.subtitle_choice.lock().unwrap() = SubtitleChoice::picked("Local", true);
+            wiring.say(&format!("Loaded subtitles: {title}"));
+        }
+        Err(err) => {
+            wiring.app.logs().record(
+                logs::Source::App,
+                "DeepLink",
+                logs::Level::Warn,
+                &format!("failed to load subtitles {}: {err}", abs.display()),
+            );
+            wiring.say("Could not load subtitle file");
+        }
+    }
+}
+
 fn dispatch_player(wiring: &Wiring, stream: Stream) {
     let selected = PlayerSelected {
         stream,
@@ -146,4 +219,34 @@ fn dispatch_player(wiring: &Wiring, stream: Stream) {
         field: None,
         action: Action::Load(ActionLoad::Player(Box::new(selected))),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drop_hint_matches_file_kind_and_playback_state() {
+        assert_eq!(
+            drop_hint(Path::new("/tmp/movie.srt"), true),
+            "Drop to load subtitles"
+        );
+        assert_eq!(
+            drop_hint(Path::new("/tmp/movie.ass"), false),
+            "Open a video to load subtitles"
+        );
+        assert_eq!(
+            drop_hint(Path::new("/tmp/movie.vtt"), true),
+            "Drop to load subtitles"
+        );
+        assert_eq!(
+            drop_hint(Path::new("/tmp/show.torrent"), false),
+            "Drop to play torrent"
+        );
+        assert_eq!(
+            drop_hint(Path::new("/tmp/video.mkv"), false),
+            "Drop to play file"
+        );
+        assert_eq!(drop_hint(Path::new("/tmp/not_a_real_folder"), false), "");
+    }
 }

@@ -197,7 +197,7 @@ impl Wiring {
     }
 
     /// Shows a transient toast message at the bottom of the window.
-    pub(super) fn say(&self, text: &str) {
+    pub(crate) fn say(&self, text: &str) {
         show_timed_toast(&self.window, &self.said, &self.handle, text);
     }
 }

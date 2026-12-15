@@ -67,6 +67,17 @@ fn parses_torrent_and_local_media_paths_and_cli_args() {
         parse("/tmp/movie.mkv"),
         Some(DeepLink::LocalMedia(PathBuf::from("/tmp/movie.mkv")))
     );
+    for ext in ["srt", "ass", "ssa", "vtt", "sub", "SRT"] {
+        let path = format!("/tmp/captions.{ext}");
+        assert_eq!(
+            parse(&path),
+            Some(DeepLink::SubtitleFile(PathBuf::from(&path)))
+        );
+        assert_eq!(
+            classify_path(PathBuf::from(&path)),
+            Some(DeepLink::SubtitleFile(PathBuf::from(&path)))
+        );
+    }
     assert_eq!(parse("   "), None);
 
     let targets = collect_cli_targets([
@@ -95,4 +106,28 @@ fn parses_bencoded_torrent_bytes() {
         ]
     );
     assert_ne!(clean_meta.info_hash, [0u8; 20]);
+}
+
+#[test]
+fn existing_subtitle_file_on_disk_classifies_as_subtitle_not_media() {
+    let path = std::env::temp_dir().join(format!(
+        "stremio_lightning_sub_test_{}.srt",
+        std::process::id()
+    ));
+    std::fs::write(&path, "1\n00:00:01,000 --> 00:00:02,000\nHello\n").expect("write temp srt");
+    let classified = classify_path(path.clone());
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(classified, Some(DeepLink::SubtitleFile(path)));
+}
+
+#[test]
+fn dropped_path_ignores_existing_non_media_files() {
+    let path = std::env::temp_dir().join(format!(
+        "stremio_lightning_drop_test_{}.txt",
+        std::process::id()
+    ));
+    std::fs::write(&path, "notes").expect("write temp txt");
+    let dropped = classify_dropped_path(path.clone());
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(dropped, None);
 }

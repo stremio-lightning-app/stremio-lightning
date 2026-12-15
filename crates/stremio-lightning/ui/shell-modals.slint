@@ -13,6 +13,7 @@ export global ShellModalsUi {
     in-out property <string> gamepad-family: "xbox";
     in-out property <string> gamepad-active: "";
     in-out property <int> focus-search-seq: 0;
+    in-out property <string> drop-hint: "";
 }
 
 export component ShellModals inherits Rectangle {
@@ -66,6 +67,45 @@ export component ShellModals inherits Rectangle {
         width: 100%;
         height: 100%;
         rem-size: root.rem-size;
+    }
+
+    if ShellModalsUi.drop-hint != "": Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.scrim;
+        Rectangle {
+            x: 1.5 * root.rem-size;
+            y: 1.5 * root.rem-size;
+            width: parent.width - 3 * root.rem-size;
+            height: parent.height - 3 * root.rem-size;
+            border-radius: 1 * root.rem-size;
+            border-width: 2px;
+            border-color: Theme.accent;
+            background: transparent;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 3.5 * root.rem-size;
+                        border-radius: 0.75 * root.rem-size;
+                        background: Theme.modal-background;
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-left: 1.75 * root.rem-size;
+                            padding-right: 1.75 * root.rem-size;
+                            Text {
+                                text: ShellModalsUi.drop-hint;
+                                color: Theme.text;
+                                font-size: 1.15 * root.rem-size;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Toast sits last so notifications paint above open modals (e.g. Spotlight catalog limit).

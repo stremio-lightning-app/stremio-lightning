@@ -2,6 +2,7 @@
 //! global keyboard shortcuts, and instant mouse-wheel scrolling via one `on_winit_window_event`.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use super::winit_wheel::{handle_wheel, Bounds, Target};
 const LOGO: &[u8] = include_bytes!("../../../../assets/icons/128x128.png");
 
 /// Installs the winit window-event hook and returns shared scroll bounds for wheel/gamepad clamp.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn install(
     window: &MainWindow,
     app: Arc<App>,
@@ -33,6 +35,7 @@ pub(crate) fn install(
     media_controls: Arc<MediaControlsService>,
     on_focus_change: impl Fn(bool, bool) + 'static,
     on_minimize: impl Fn() + 'static,
+    on_drop: impl Fn(&MainWindow, PathBuf) + 'static,
 ) -> ScrollBounds {
     let bounds: ScrollBounds = Rc::new(RefCell::new([None; 6]));
     let shared_bounds = bounds.clone();
@@ -87,6 +90,9 @@ pub(crate) fn install(
                     if !*focused {
                         modifiers.set(ModifiersState::empty());
                         pip.end_drag();
+                        if let Some(w) = weak.upgrade() {
+                            w.global::<crate::ShellModalsUi>().set_drop_hint("".into());
+                        }
                         if is_window_minimized(slint_window) {
                             on_minimize();
                         }
@@ -96,6 +102,9 @@ pub(crate) fn install(
                     EventResult::Propagate
                 }
                 WindowEvent::Occluded(true) => {
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<crate::ShellModalsUi>().set_drop_hint("".into());
+                    }
                     if is_window_minimized(slint_window) {
                         on_minimize();
                     }
@@ -157,6 +166,31 @@ pub(crate) fn install(
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
                     handle_wheel(&weak, slint_window, &bounds, cursor.get(), *delta)
+                }
+                WindowEvent::HoveredFile(path) => {
+                    if let Some(w) = weak.upgrade() {
+                        let hint = if w.global::<crate::ProfilesUi>().get_pin_modal_open() {
+                            ""
+                        } else {
+                            super::deep_link::drop_hint(path, w.get_playing())
+                        };
+                        w.global::<crate::ShellModalsUi>()
+                            .set_drop_hint(hint.into());
+                    }
+                    EventResult::Propagate
+                }
+                WindowEvent::HoveredFileCancelled => {
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<crate::ShellModalsUi>().set_drop_hint("".into());
+                    }
+                    EventResult::Propagate
+                }
+                WindowEvent::DroppedFile(path) => {
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<crate::ShellModalsUi>().set_drop_hint("".into());
+                        on_drop(&w, path.clone());
+                    }
+                    EventResult::Propagate
                 }
                 _ => EventResult::Propagate,
             }
