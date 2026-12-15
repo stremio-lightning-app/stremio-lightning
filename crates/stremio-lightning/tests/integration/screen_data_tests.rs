@@ -5,9 +5,13 @@
 
 use std::sync::Arc;
 
+use stremio_core::constants::{META_RESOURCE_NAME, STREAM_RESOURCE_NAME};
+use stremio_core::models::meta_details::Selected as DetailsSelected;
 use stremio_core::models::player::Selected as PlayerSelected;
 use stremio_core::runtime::msg::{Action, ActionLoad};
 use stremio_core::runtime::RuntimeAction;
+use stremio_core::runtime::RuntimeEvent;
+use stremio_core::types::addon::ResourcePath;
 use stremio_core::types::resource::{Stream, StreamSource};
 use stremio_lightning::{app, screens};
 
@@ -157,4 +161,59 @@ fn leaving_the_sign_in_screen_while_a_browser_attempt_runs_makes_the_attempt_sto
     let attempt = generation.begin();
     generation.cancel();
     assert!(!generation.is_current(attempt));
+}
+#[test]
+fn unloading_details_lets_reopening_the_same_title_emit_a_fresh_state() {
+    let (runtime, mut events) = fresh_with_events();
+    let selected = DetailsSelected {
+        meta_path: ResourcePath::without_extra(META_RESOURCE_NAME, "series", "tt0944947"),
+        stream_path: Some(ResourcePath::without_extra(
+            STREAM_RESOURCE_NAME,
+            "series",
+            "tt0944947:1:1",
+        )),
+        guess_stream: false,
+    };
+
+    runtime.dispatch(RuntimeAction {
+        field: None,
+        action: Action::Load(ActionLoad::MetaDetails(selected.clone())),
+    });
+    while events.try_next().ok().flatten().is_some() {}
+
+    runtime.dispatch(RuntimeAction {
+        field: Some(app::AppModelField::MetaDetails),
+        action: Action::Unload,
+    });
+    assert!(
+        runtime
+            .model()
+            .expect("model")
+            .meta_details
+            .selected
+            .is_none(),
+        "closing Details must unload MetaDetails"
+    );
+    while events.try_next().ok().flatten().is_some() {}
+
+    runtime.dispatch(RuntimeAction {
+        field: None,
+        action: Action::Load(ActionLoad::MetaDetails(selected.clone())),
+    });
+    let mut emitted_details = false;
+    while let Ok(Some(event)) = events.try_next() {
+        if let RuntimeEvent::NewState(fields, ..) = event {
+            if fields.contains(&app::AppModelField::MetaDetails) {
+                emitted_details = true;
+            }
+        }
+    }
+    assert!(
+        emitted_details,
+        "reopening the same title after unload must emit MetaDetails NewState"
+    );
+    assert_eq!(
+        runtime.model().expect("model").meta_details.selected,
+        Some(selected)
+    );
 }

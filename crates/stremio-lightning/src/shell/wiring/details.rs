@@ -37,6 +37,7 @@ impl Wiring {
         if let Some(w) = self.window.upgrade() {
             Self::clear_details_ui(&w, expect_streams);
         }
+        details::unload(self.app.runtime());
         details::open(self.app.runtime(), &id, &kind, resume_vid.as_deref());
     }
 
