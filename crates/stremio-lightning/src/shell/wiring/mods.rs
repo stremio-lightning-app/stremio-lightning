@@ -1,8 +1,7 @@
-//! Mods Screen (Plugins, Themes, Settings, armed Remove) callbacks.
+//! Mods Screen (Plugins, Themes, Settings, armed Remove) thin effect dispatcher.
 
 use super::Wiring;
-use crate::app::{ArmedMod, ScreenMask};
-use crate::screens::mods;
+use crate::app::{DisarmTimer, ModsEffect, ModsOutcome};
 use crate::shell;
 use slint::ComponentHandle;
 
@@ -11,204 +10,87 @@ use crate::{MainWindow, ModsUi, PlayerUi};
 const DISARM_MS: u64 = 5000;
 
 impl Wiring {
-    pub(super) fn select_mods_page(&self, id: String) {
-        let page = mods::Page::from_id(&id);
-        if page != mods::Page::Settings {
-            self.app
-                .mods()
-                .with_edits_mut(|e| *e = mods::settings::Edits::default());
-        }
-        if matches!(page, mods::Page::Themes | mods::Page::About) {
-            self.app.mods().reload_installed_themes();
-        }
-        self.disarm_mods();
-        self.app.mods().set_page(page.id().to_owned());
-        if let Some(window) = self.window.upgrade() {
-            window.global::<ModsUi>().set_page(page.id().into());
-        }
-        let data = self.app.mods().rebuild(None);
+    pub(crate) fn init_mods(&self) {
+        let (data, skip_submit_shown) = self.app.mods().init();
+        self.set_skip_submit_button(skip_submit_shown);
+        self.apply_video_enhancer(false);
         if let Some(window) = self.window.upgrade() {
             shell::view::show_mods(&window, &data);
         }
     }
 
-    fn mods_page_kind(&self) -> Option<mods::catalogue::Kind> {
-        mods::Page::from_id(&self.app.mods().page()).kind()
+    pub(super) fn select_mods_page(&self, id: String) {
+        let outcome = self.app.mods().select_page(&id);
+        self.apply_mods_outcome(outcome);
     }
 
     pub(super) fn toggle_mod(&self, filename: String, enabled: bool) {
-        self.disarm_mods();
-        let Some(kind) = self.mods_page_kind() else {
-            return;
-        };
-        let notice = self
-            .app
-            .local_settings()
-            .update(ScreenMask::EMPTY, |extras| match kind {
-                mods::catalogue::Kind::Plugin => {
-                    mods::builtin::set_enabled(extras, &filename, enabled);
-                    None
-                }
-                mods::catalogue::Kind::Theme => {
-                    mods::catalogue::set_theme_enabled(extras, &filename, enabled)
-                }
-            });
-        self.recorded(kind, &filename, notice.as_ref());
-        match kind {
-            mods::catalogue::Kind::Plugin if filename == "builtin:video-enhancer" => {
-                self.apply_video_enhancer(!enabled);
-            }
-            mods::catalogue::Kind::Plugin if filename == "builtin:pause-on-lost-focus" => {
-                if !enabled {
-                    self.focus_playback.clear_focus_pause();
-                }
-            }
-            mods::catalogue::Kind::Plugin => {}
-            mods::catalogue::Kind::Theme => self.apply_themes(),
-        }
-        self.after_mod_action(None);
-    }
-
-    pub(crate) fn apply_skip_submit_button(&self) {
-        let shown = {
-            let extras = self.app.local_settings().read();
-            mods::builtin::fields("builtin:aniskip")
-                .iter()
-                .find(|field| field.key == "submit_button")
-                .is_none_or(|field| {
-                    mods::builtin::value(&extras, "builtin:aniskip", field)
-                        == serde_json::Value::Bool(true)
-                })
-        };
-        *self.skip_submit.lock().unwrap() = shown;
-        if let Some(window) = self.window.upgrade() {
-            window.global::<PlayerUi>().set_skip_submit(shown);
-        }
-    }
-
-    pub(crate) fn init_mods(&self) {
-        self.apply_skip_submit_button();
-        self.apply_video_enhancer(false);
-        let data = self.app.mods().rebuild(None);
-        self.app.mods().set_plugin(data.plugin.clone());
-        if let Some(window) = self.window.upgrade() {
-            shell::view::show_mods(&window, &data);
+        if let Some(outcome) = self.app.mods().toggle(&filename, enabled) {
+            self.apply_mods_outcome(outcome);
         }
     }
 
     pub(super) fn pick_plugin(&self, filename: String) {
-        let extras = self.app.local_settings().read();
-        self.app.mods().with_edits_mut(|edits| {
-            *edits = if filename.is_empty() {
-                mods::settings::Edits::default()
-            } else {
-                mods::settings::edits(&filename, &extras)
-            };
-        });
-        self.app.mods().set_plugin(filename);
-        self.select_mods_page(mods::Page::Settings.id().to_owned());
+        let outcome = self.app.mods().pick_plugin(filename);
+        self.apply_mods_outcome(outcome);
     }
 
     pub(super) fn edit_plugin_setting(&self, key: String, value: serde_json::Value) {
-        self.app
-            .mods()
-            .with_edits_mut(|edits| mods::settings::set_value(edits, &key, &value));
-        self.after_mod_action(None);
-    }
-
-    pub(super) fn save_plugin_settings(&self) {
-        let outcome = self.app.mods().with_edits_mut(|edits| {
-            if edits.filename.is_empty() {
-                return None;
-            }
-            let filename = edits.filename.clone();
-            if !edits.dirty() {
-                return Some((filename, None));
-            }
-            let saved = self
-                .app
-                .local_settings()
-                .update_if(ScreenMask::EMPTY, |extras| {
-                    let saved = mods::settings::save(edits, extras);
-                    (saved.written, saved)
-                });
-            Some((filename, Some(saved)))
-        });
-        let Some((filename, result)) = outcome else {
-            return;
-        };
-        let Some(saved) = result else {
-            self.after_mod_action(Some(mods::Notice::said("Nothing to save.")));
-            return;
-        };
-        if saved.written {
-            self.apply_skip_submit_button();
-            let _ = saved.values;
-            self.after_mod_action(Some(mods::Notice::said(format!("Saved {filename}."))));
-        } else {
-            self.after_mod_action(Some(mods::Notice::failed(format!(
-                "{filename}: {}",
-                saved.error
-            ))));
-        }
-    }
-
-    pub(super) fn remove_mod(&self, id: String) {
-        let Some(kind) = self.mods_page_kind() else {
-            return;
-        };
-        let pressed = ArmedMod {
-            id: id.clone(),
-            page: self.app.mods().page(),
-        };
-        if self.app.mods().armed() != Some(pressed.clone()) {
-            self.app.mods().set_armed(Some(pressed));
-            self.restart_disarm();
-            self.show_mods_now();
-            return;
-        }
-        self.disarm_mods();
-        let notice = self
-            .app
-            .local_settings()
-            .update(ScreenMask::EMPTY, |extras| match kind {
-                mods::catalogue::Kind::Plugin => mods::catalogue::non_removable_plugin_notice(&id),
-                mods::catalogue::Kind::Theme => match mods::builtin::get_theme(&id) {
-                    Some(b) => mods::catalogue::builtin_not_removable(b.name),
-                    None => {
-                        let deleted =
-                            crate::plumbing::theme::store::delete(self.app.data_dir(), &id);
-                        mods::catalogue::finish_theme_remove(extras, &id, deleted)
-                    }
-                },
-            });
-        if kind == mods::catalogue::Kind::Theme {
-            self.app.mods().reload_installed_themes();
-            self.apply_themes();
-        }
-        self.recorded(kind, &id, Some(&notice));
-        self.after_mod_action(Some(notice));
-    }
-
-    pub(super) fn dismiss_mods_remove(&self) {
-        if self.disarm_mods() {
-            self.show_mods_now();
-        }
-    }
-
-    fn show_mods_now(&self) {
+        let data = self.app.mods().edit_setting(&key, &value);
         if let Some(window) = self.window.upgrade() {
-            let data = self.app.mods().view();
             shell::view::show_mods(&window, &data);
         }
     }
 
-    fn disarm_mods(&self) -> bool {
-        let had = self.app.mods().set_armed(None);
-        if had {
-            self.mods_disarm.stop();
+    pub(super) fn save_plugin_settings(&self) {
+        if let Some(outcome) = self.app.mods().save_settings() {
+            self.apply_mods_outcome(outcome);
         }
-        had
+    }
+
+    pub(super) fn remove_mod(&self, id: String) {
+        if let Some(outcome) = self.app.mods().arm_or_remove(&id) {
+            self.apply_mods_outcome(outcome);
+        }
+    }
+
+    pub(super) fn dismiss_mods_remove(&self) {
+        if let Some(data) = self.app.mods().dismiss_remove() {
+            self.mods_disarm.stop();
+            if let Some(window) = self.window.upgrade() {
+                shell::view::show_mods(&window, &data);
+            }
+        }
+    }
+
+    fn apply_mods_outcome(&self, outcome: ModsOutcome) {
+        match outcome.disarm_timer {
+            DisarmTimer::Unchanged => {}
+            DisarmTimer::Stop => self.mods_disarm.stop(),
+            DisarmTimer::Start => self.restart_disarm(),
+        }
+        match outcome.effect {
+            ModsEffect::None => {}
+            ModsEffect::ApplyThemes => self.apply_themes(),
+            ModsEffect::ApplyVideoEnhancer { disable_shaders } => {
+                self.apply_video_enhancer(disable_shaders);
+            }
+            ModsEffect::ClearFocusPause => self.focus_playback.clear_focus_pause(),
+            ModsEffect::SyncSkipSubmitButton(shown) => self.set_skip_submit_button(shown),
+        }
+        if let Some(window) = self.window.upgrade() {
+            if let Some(page) = outcome.page {
+                window.global::<ModsUi>().set_page(page.into());
+            }
+            shell::view::show_mods(&window, &outcome.data);
+        }
+    }
+
+    fn set_skip_submit_button(&self, shown: bool) {
+        *self.skip_submit.lock().unwrap() = shown;
+        if let Some(window) = self.window.upgrade() {
+            window.global::<PlayerUi>().set_skip_submit(shown);
+        }
     }
 
     fn restart_disarm(&self) {
@@ -216,31 +98,11 @@ impl Wiring {
         self.mods_disarm.start(
             slint::TimerMode::SingleShot,
             std::time::Duration::from_millis(DISARM_MS),
-            move || {
-                if app.mods().set_armed(None) {
-                    app.mark_dirty(ScreenMask::MODS);
-                }
-            },
+            move || app.mods().disarm_timeout(),
         );
     }
 
-    fn recorded(&self, kind: mods::catalogue::Kind, filename: &str, notice: Option<&mods::Notice>) {
-        let Some(notice) = notice else { return };
-        let source = match kind {
-            mods::catalogue::Kind::Plugin => crate::plumbing::logs::Source::Plugin,
-            mods::catalogue::Kind::Theme => crate::plumbing::logs::Source::Theme,
-        };
-        let level = if notice.failed {
-            crate::plumbing::logs::Level::Error
-        } else {
-            crate::plumbing::logs::Level::Info
-        };
-        self.app
-            .logs()
-            .record(source, filename, level, notice.text.clone());
-    }
-
-    pub(super) fn after_mod_action(&self, notice: Option<mods::Notice>) {
+    pub(super) fn after_mod_action(&self, notice: Option<crate::screens::mods::Notice>) {
         let data = self.app.mods().rebuild(notice);
         if let Some(window) = self.window.upgrade() {
             shell::view::show_mods(&window, &data);

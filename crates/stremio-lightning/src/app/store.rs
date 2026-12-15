@@ -10,9 +10,10 @@ use stremio_core::runtime::RuntimeEvent;
 
 use super::catalog_sync::{load_profile, load_stored_buckets};
 use super::images::{shown_images, snapshot_images};
+use super::mods_handle::ModsState;
 use super::{
-    ActiveScreen, AppModel, AppModelField, AppNotice, AppRuntime, ArmedMod, BoardCatalogRange,
-    BoardData, GridReport, ScreenMask, SearchCatalogRange, Snapshot,
+    ActiveScreen, AppModel, AppModelField, AppNotice, AppRuntime, BoardCatalogRange, BoardData,
+    GridReport, ScreenMask, SearchCatalogRange, Snapshot,
 };
 use crate::plumbing::env::AppEnv;
 use crate::plumbing::images::Images;
@@ -49,13 +50,7 @@ pub(crate) struct AppStore {
     pub(crate) player_season: AtomicUsize,
     pub(crate) playback_error: Mutex<String>,
 
-    pub(crate) mods_page: Mutex<String>,
-    pub(crate) mods_plugin: Mutex<String>,
-    pub(crate) mods_edits: Mutex<mods::settings::Edits>,
-    pub(crate) log_selection: Mutex<mods::log_selection::LogSelection>,
-    pub(crate) mods_clearing: Mutex<bool>,
-    pub(crate) mods_export: Mutex<Option<String>>,
-    pub(crate) mods_armed: Mutex<Option<ArmedMod>>,
+    pub(crate) mods: Mutex<ModsState>,
 
     pub(crate) board_catalogs: Mutex<Option<BoardCatalogRange>>,
     pub(crate) search_catalogs: Mutex<Option<SearchCatalogRange>>,
@@ -127,13 +122,7 @@ impl AppStore {
             details_moved: Mutex::new(None),
             player_season: AtomicUsize::new(player::FOLLOW_PLAYING_SEASON),
             playback_error: Mutex::new(String::new()),
-            mods_page: Mutex::new(mods::Page::default().id().to_owned()),
-            mods_plugin: Mutex::new(String::new()),
-            mods_edits: Mutex::new(mods::settings::Edits::default()),
-            log_selection: Mutex::new(mods::log_selection::LogSelection::default()),
-            mods_clearing: Mutex::new(false),
-            mods_export: Mutex::new(None),
-            mods_armed: Mutex::new(None),
+            mods: Mutex::new(ModsState::default()),
             board_catalogs: Mutex::new(None),
             search_catalogs: Mutex::new(None),
             search_input: Mutex::new(String::new()),
@@ -144,7 +133,7 @@ impl AppStore {
         let weak = Arc::downgrade(&store);
         logs.watch_records(move || {
             let Some(store) = weak.upgrade() else { return };
-            if store.mods_page.lock().unwrap().as_str() != mods::Page::Logs.id() {
+            if store.mods.lock().unwrap().page != mods::Page::Logs {
                 return;
             }
             store.refresh_mods_logs();
