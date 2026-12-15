@@ -17,10 +17,11 @@ import { ClassStyle, ClassStyles } from "class-styles.slint";
 import { AuthUi, IntroContent } from "intro.slint";
 import { SearchContent, SearchUi } from "search.slint";
 import { SearchPopup } from "search-popup.slint";
+import { CastDeviceData, CastUi } from "cast-picker.slint";
 import { ShellModals, ShellModalsUi } from "shell-modals.slint";
 
 export {
-    AddonData, AddonPendingData, AddonsUi, AuthUi, BoardUi, CalendarData, CalendarUi, CatalogRow, ClassStyle, ClassStyles,
+    AddonData, AddonPendingData, AddonsUi, AuthUi, BoardUi, CastDeviceData, CastUi, CalendarData, CalendarUi, CatalogRow, ClassStyle, ClassStyles,
     DetailsUi, DiscoverUi, LanguageOption, LibraryCard, LibrarySort, LibraryUi, LinkGroup, ModCardData, ModsNavItem, ModsUi, ModsViewData,
     PlayerEpisode, PlayerOption, PlayerTrack, PlayerUi, PosterData, PreviewData, SearchUi, Section, SelectInputData, SelectOption,
     AvatarOption, ContentOrganizeRow, ProfileItem, ProfilesUi, ServerUrlRow, SettingsSearchHit, SettingsUi, SettingsViewData,
@@ -146,8 +147,6 @@ export component MainWindow inherits Window {
             animate opacity { duration: 200ms; easing: ease-out; }
         }
     }
-
-
 
     if root.section == Section.library && !SettingsUi.data.logged-in && !root.details-open && !root.playing: LoggedOutPlaceholder {
         x: root.nav-width;

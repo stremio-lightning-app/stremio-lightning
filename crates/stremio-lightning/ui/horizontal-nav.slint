@@ -6,6 +6,7 @@ import { ClassStyles } from "class-styles.slint";
 import { ProfilesUi } from "settings/profiles-types.slint";
 import { Theme } from "theme.slint";
 import { NavButton } from "nav-button.slint";
+import { CastUi } from "cast-picker.slint";
 import { UpdateButton, UpdateUi } from "update-button.slint";
 
 export { UpdateUi }
@@ -209,9 +210,9 @@ export component HorizontalNavBar inherits Rectangle {
 
         buttons-container := Rectangle {
             property <length> wrap-width: root.show-wrap ? 4 * root.rem-size : 0px;
-            x: parent.width - 10.5 * root.rem-size - self.wrap-width;
+            x: parent.width - 14.5 * root.rem-size - self.wrap-width;
             y: root.rem-size;
-            width: 9.5 * root.rem-size + self.wrap-width;
+            width: 13.5 * root.rem-size + self.wrap-width;
             height: 3.5 * root.rem-size;
             opacity: ClassStyles.opacity-or(ClassStyles.buttons-container, 1.0);
             visible: !ClassStyles.buttons-container.hidden;
@@ -229,12 +230,21 @@ export component HorizontalNavBar inherits Rectangle {
                 rem-size: root.rem-size;
                 x: parent.wrap-width;
                 y: 0px;
+                icon-source: @image-url("icons/cast.svg");
+                active: CastUi.connected;
+                clicked => { CastUi.open-picker(); }
+            }
+
+            NavButton {
+                rem-size: root.rem-size;
+                x: parent.wrap-width + 4 * root.rem-size;
+                y: 0px;
                 icon-source: @image-url("icons/maximize.svg");
                 clicked => { root.toggle-fullscreen(); }
             }
 
             menu-toggle := Rectangle {
-                x: parent.wrap-width + 4 * root.rem-size;
+                x: parent.wrap-width + 8 * root.rem-size;
                 width: 5.5 * root.rem-size;
                 height: 3.5 * root.rem-size;
                 border-radius: 0.75 * root.rem-size;

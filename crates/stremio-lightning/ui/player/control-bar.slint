@@ -1,4 +1,5 @@
 // Bottom seek bar, transport, volume, and menu-cluster control strip for the Player screen.
+import { CastUi } from "../cast-picker.slint";
 import { Theme } from "../theme.slint";
 import { PlayerSlider } from "slider.slint";
 import { PlayerButton, PlayerText, SkipMark } from "types.slint";
@@ -125,7 +126,7 @@ export component PlayerControlBar inherits Rectangle {
         property <length> square: 4 * root.rem-size;
         property <length> step: self.square + self.gap;
         property <length> last: self.width - self.square;
-        property <int> base-cluster: root.has-episodes ? 6 : 5;
+        property <int> base-cluster: root.has-episodes ? 7 : 6;
         property <int> cluster-count: self.base-cluster + 1 + (root.skip-submit ? 1 : 0) + (root.video-enhancer ? 1 : 0);
         property <length> cluster: self.cluster-count * bar.step - self.gap;
         property <int> left-count: root.has-next ? 3 : 2;
@@ -222,7 +223,7 @@ export component PlayerControlBar inherits Rectangle {
             }
         }
         if root.has-episodes: PlayerButton {
-            x: bar.last - 3 * bar.step;
+            x: bar.last - 4 * bar.step;
             rem-size: root.rem-size;
             glyph: @image-url("../icons/episodes.svg");
             lit: root.drawer-open;
@@ -232,18 +233,29 @@ export component PlayerControlBar inherits Rectangle {
             }
         }
         PlayerButton {
-            x: bar.last - 2 * bar.step;
+            x: bar.last - 3 * bar.step;
             rem-size: root.rem-size;
             glyph: root.scale-glyph;
             says: root.scale-words;
             clicked => { root.cycle-scale(); }
         }
         PlayerButton {
-            x: bar.last - bar.step;
+            x: bar.last - 2 * bar.step;
             rem-size: root.rem-size;
             glyph: @image-url("../icons/pip-enter.svg");
             enabled: root.loaded;
             clicked => { root.toggle-pip(); }
+        }
+        PlayerButton {
+            x: bar.last - bar.step;
+            rem-size: root.rem-size;
+            glyph: @image-url("../icons/cast.svg");
+            lit: CastUi.connected;
+            clicked => {
+                root.menu = "";
+                root.drawer-open = false;
+                CastUi.open-picker();
+            }
         }
         PlayerButton {
             x: bar.last;

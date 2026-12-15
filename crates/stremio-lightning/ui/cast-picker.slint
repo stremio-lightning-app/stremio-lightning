@@ -1,0 +1,267 @@
+// Cast Device picker modal and `CastUi` global (ADR 0003, ADR 0008).
+import { Theme } from "theme.slint";
+
+export struct CastDeviceData {
+    id: string,
+    name: string,
+    model: string,
+    protocol: string,
+    connected: bool,
+    connecting: bool,
+}
+
+export global CastUi {
+    in-out property <bool> picker-open: false;
+    in property <bool> scanning: false;
+    in property <bool> connecting: false;
+    in property <bool> connected: false;
+    in property <string> connected-device-id: "";
+    in property <string> connected-device-name: "";
+    in property <string> error: "";
+    in property <[CastDeviceData]> devices: [];
+
+    callback open-picker();
+    callback close-picker();
+    callback refresh();
+    callback connect(string);
+    callback disconnect();
+}
+
+component CastDeviceRow inherits Rectangle {
+    in property <length> rem-size: 14px;
+    in property <CastDeviceData> device;
+    callback clicked();
+
+    height: 3.6 * root.rem-size;
+    border-radius: 0.6 * root.rem-size;
+    background: root.device.connected ? Theme.accent.with-alpha(0.18)
+        : row-touch.has-hover ? Theme.overlay : transparent;
+
+    Image {
+        x: 0.9 * root.rem-size;
+        y: (parent.height - self.height) / 2;
+        width: 1.5 * root.rem-size;
+        height: 1.5 * root.rem-size;
+        source: @image-url("icons/cast.svg");
+        colorize: root.device.connected ? Theme.accent : Theme.text;
+        opacity: root.device.connected ? 1.0 : 0.75;
+    }
+
+    Text {
+        x: 3.2 * root.rem-size;
+        y: 0.45 * root.rem-size;
+        width: parent.width - 9.5 * root.rem-size;
+        text: root.device.name;
+        color: Theme.text;
+        font-size: 1.05 * root.rem-size;
+        font-weight: 500;
+        overflow: elide;
+    }
+
+    Text {
+        x: 3.2 * root.rem-size;
+        y: 1.95 * root.rem-size;
+        width: parent.width - 9.5 * root.rem-size;
+        text: root.device.model != "" ? root.device.model + " · " + root.device.protocol : root.device.protocol;
+        color: Theme.text;
+        opacity: 0.6;
+        font-size: 0.85 * root.rem-size;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 6 * root.rem-size;
+        y: 0px;
+        width: 5.2 * root.rem-size;
+        height: parent.height;
+        text: root.device.connected ? "Connected" : root.device.connecting ? "Connecting" : "";
+        color: Theme.accent;
+        font-size: 0.85 * root.rem-size;
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    row-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component CastPickerModal inherits Rectangle {
+    in property <length> rem-size: 14px;
+
+    background: #0c0b1166;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { CastUi.close-picker(); }
+    }
+
+    dialog := Rectangle {
+        width: 32 * root.rem-size;
+        height: Math.min(34 * root.rem-size, 12 * root.rem-size + Math.max(1, CastUi.devices.length) * 4 * root.rem-size
+            + (CastUi.connected ? 4 * root.rem-size : 0px)
+            + (CastUi.error != "" ? 3.5 * root.rem-size : 0px));
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.modal-background;
+        border-radius: 0.75 * root.rem-size;
+        drop-shadow-color: Theme.outer-glow;
+        drop-shadow-blur: 15px;
+
+        TouchArea { width: 100%; height: 100%; }
+
+        Text {
+            x: 1.75 * root.rem-size;
+            y: 0px;
+            width: parent.width - 9 * root.rem-size;
+            height: 4.25 * root.rem-size;
+            text: "Cast to device";
+            color: Theme.text;
+            font-size: 1.2 * root.rem-size;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        // Refresh button
+        Rectangle {
+            x: parent.width - 7 * root.rem-size;
+            y: 0.65 * root.rem-size;
+            width: 3 * root.rem-size;
+            height: 3 * root.rem-size;
+            border-radius: 0.6 * root.rem-size;
+            background: refresh-touch.has-hover ? Theme.overlay : transparent;
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 1.25 * root.rem-size;
+                height: 1.25 * root.rem-size;
+                source: @image-url("icons/reset.svg");
+                colorize: Theme.text;
+                opacity: 0.75;
+            }
+            refresh-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => { CastUi.refresh(); }
+            }
+        }
+
+        // Close button
+        Rectangle {
+            x: parent.width - 3.6 * root.rem-size;
+            y: 0.65 * root.rem-size;
+            width: 3 * root.rem-size;
+            height: 3 * root.rem-size;
+            border-radius: 0.6 * root.rem-size;
+            background: close-touch.has-hover ? Theme.overlay : transparent;
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 1.2 * root.rem-size;
+                height: 1.2 * root.rem-size;
+                source: @image-url("icons/close.svg");
+                colorize: Theme.text;
+                opacity: 0.75;
+            }
+            close-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => { CastUi.close-picker(); }
+            }
+        }
+
+        VerticalLayout {
+            x: 1.5 * root.rem-size;
+            y: 4.5 * root.rem-size;
+            width: parent.width - 3 * root.rem-size;
+            spacing: 0.6 * root.rem-size;
+
+            if CastUi.error != "": Rectangle {
+                height: 2.8 * root.rem-size;
+                border-radius: 0.5 * root.rem-size;
+                background: #e5393528;
+                Text {
+                    x: 0.8 * root.rem-size;
+                    width: parent.width - 1.6 * root.rem-size;
+                    height: parent.height;
+                    text: CastUi.error;
+                    color: #ff8a80;
+                    font-size: 0.9 * root.rem-size;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if CastUi.connected: Rectangle {
+                height: 3.2 * root.rem-size;
+                border-radius: 0.6 * root.rem-size;
+                background: Theme.overlay;
+                Text {
+                    x: 1 * root.rem-size;
+                    width: parent.width - 9 * root.rem-size;
+                    height: parent.height;
+                    text: "Connected to " + CastUi.connected-device-name;
+                    color: Theme.text;
+                    font-size: 0.95 * root.rem-size;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle {
+                    x: parent.width - 7.5 * root.rem-size;
+                    y: 0.45 * root.rem-size;
+                    width: 6.8 * root.rem-size;
+                    height: 2.3 * root.rem-size;
+                    border-radius: 0.45 * root.rem-size;
+                    background: disc-touch.has-hover ? #e53935aa : #e5393577;
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "Disconnect";
+                        color: Theme.text;
+                        font-size: 0.88 * root.rem-size;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    disc-touch := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => { CastUi.disconnect(); }
+                    }
+                }
+            }
+
+            for dev in CastUi.devices: CastDeviceRow {
+                rem-size: root.rem-size;
+                device: dev;
+                clicked => {
+                    if (dev.connected) {
+                        CastUi.disconnect();
+                    } else {
+                        CastUi.connect(dev.id);
+                    }
+                }
+            }
+
+            if CastUi.devices.length == 0: Text {
+                height: 3.5 * root.rem-size;
+                text: CastUi.scanning ? "Searching for Cast Devices on your network..."
+                    : "No Cast Devices found on your local network.";
+                color: Theme.text;
+                opacity: 0.65;
+                font-size: 0.95 * root.rem-size;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
