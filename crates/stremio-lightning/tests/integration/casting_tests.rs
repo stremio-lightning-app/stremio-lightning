@@ -3,6 +3,7 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use slint::{ComponentHandle, Model};
 use stremio_lightning::plumbing::casting::fake::FakeCastBackend;
@@ -10,6 +11,8 @@ use stremio_lightning::plumbing::casting::{
     CastDevice, CastEvent, CastProtocol, DEFAULT_RECEIVER_APP_ID,
 };
 use stremio_lightning::CastUi;
+
+use crate::support::ui_driver;
 
 fn temp_dir(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!(
@@ -37,8 +40,9 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
     i_slint_backend_testing::init_integration_test_with_mock_time();
     let backend = FakeCastBackend::new();
     let data_dir = temp_dir("picker");
-    let booted = stremio_lightning::boot_with_cast_backend(data_dir, backend.clone())
+    let booted = stremio_lightning::boot_with_cast_backend(data_dir.clone(), backend.clone())
         .expect("app boots with fake cast backend");
+    ui_driver::pump_for(&booted.window);
     let ui = booted.window.global::<CastUi>();
 
     // Discovery stays idle at startup until the picker or Player opens.
@@ -48,7 +52,7 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
 
     // Opening the picker starts on-demand discovery.
     ui.invoke_open_picker();
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    ui_driver::pump(Duration::from_millis(20));
     assert!(ui.get_picker_open());
     assert_eq!(backend.discovery_starts(), 1);
     assert!(ui.get_scanning());
@@ -58,7 +62,7 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
         "cc-living",
         "Living Room TV",
     )));
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    ui_driver::pump(Duration::from_millis(20));
     assert_eq!(ui.get_devices().row_count(), 1);
     let row = ui.get_devices().row_data(0).expect("row 0");
     assert_eq!(row.name.as_str(), "Living Room TV");
@@ -66,7 +70,7 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
 
     // Connecting launches Default Media Receiver and marks CastUi connected.
     ui.invoke_connect("cc-living".into());
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    ui_driver::pump(Duration::from_millis(20));
     assert_eq!(
         backend.connected_calls(),
         vec![("cc-living".to_owned(), DEFAULT_RECEIVER_APP_ID.to_owned())]
@@ -77,17 +81,20 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
 
     // Disconnecting clears the Cast Session.
     ui.invoke_disconnect();
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    ui_driver::pump(Duration::from_millis(20));
     assert_eq!(backend.disconnect_calls(), 1);
     assert!(!ui.get_connected());
     assert_eq!(ui.get_connected_device_name().as_str(), "");
 
     // Closing the picker stops discovery cleanly.
     ui.invoke_close_picker();
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    ui_driver::pump(Duration::from_millis(20));
     assert!(!ui.get_picker_open());
     assert_eq!(backend.discovery_stops(), 1);
     assert!(!ui.get_scanning());
+
+    drop(booted);
+    let _ = std::fs::remove_dir_all(&data_dir);
 }
 
 #[test]
@@ -96,8 +103,9 @@ fn cast_connect_error_surfaces_in_cast_ui() {
     let backend = FakeCastBackend::new();
     backend.set_fail_connect(Some("TV refused connection".to_owned()));
     let data_dir = temp_dir("error");
-    let booted = stremio_lightning::boot_with_cast_backend(data_dir, backend.clone())
+    let booted = stremio_lightning::boot_with_cast_backend(data_dir.clone(), backend.clone())
         .expect("app boots with fake cast backend");
+    ui_driver::pump_for(&booted.window);
     let ui = booted.window.global::<CastUi>();
 
     ui.invoke_open_picker();
@@ -105,10 +113,13 @@ fn cast_connect_error_surfaces_in_cast_ui() {
         "cc-bed",
         "Bedroom TV",
     )));
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    ui_driver::pump(Duration::from_millis(20));
 
     ui.invoke_connect("cc-bed".into());
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    ui_driver::pump(Duration::from_millis(20));
     assert!(!ui.get_connected());
     assert_eq!(ui.get_error().as_str(), "TV refused connection");
+
+    drop(booted);
+    let _ = std::fs::remove_dir_all(&data_dir);
 }
