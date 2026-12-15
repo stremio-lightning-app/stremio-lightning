@@ -14,6 +14,31 @@ use stremio_core::types::resource::MetaItem;
 use crate::app::{AppModel, AppModelField, AppRuntime};
 use crate::screens::videos;
 
+pub(crate) const PREVIOUS_RESTART_THRESHOLD_SECS: f64 = 5.0;
+
+/// Outcome of a Media Session `Previous` command based on position and capabilities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PreviousAction {
+    Restart,
+    LoadPrevious,
+    None,
+}
+
+/// Resolves whether `Previous` restarts at `0:00` (>5s, or <=5s with no Previous Video) or loads
+/// the Previous Video (<=5s when one exists).
+pub(crate) fn resolve_previous_action(
+    current_time: f64,
+    has_previous: bool,
+    can_seek: bool,
+) -> PreviousAction {
+    let past_threshold = current_time.is_finite() && current_time > PREVIOUS_RESTART_THRESHOLD_SECS;
+    match (past_threshold, has_previous, can_seek) {
+        (true, _, true) | (false, false, true) => PreviousAction::Restart,
+        (_, true, _) => PreviousAction::LoadPrevious,
+        _ => PreviousAction::None,
+    }
+}
+
 pub(super) fn resolved_meta(model: &AppModel) -> Option<&MetaItem> {
     let selected_meta_id = model
         .player
