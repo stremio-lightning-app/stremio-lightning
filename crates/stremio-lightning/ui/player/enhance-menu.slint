@@ -53,14 +53,16 @@ component EnhanceGroupHeader inherits Rectangle {
     in property <string> value;
     in property <bool> active;
     in property <bool> open;
+    in property <bool> enabled: true;
     in property <bool> focused: false;
     callback toggle;
 
     height: 3.0 * root.rem-size;
     border-radius: 0.7 * root.rem-size;
-    border-width: root.focused ? 1.5px : 0px;
+    border-width: root.enabled && root.focused ? 1.5px : 0px;
     border-color: Theme.accent;
-    background: touch.has-hover || root.focused ? Theme.overlay : transparent;
+    background: root.enabled && (touch.has-hover || root.focused) ? Theme.overlay : transparent;
+    opacity: root.enabled ? 1 : 0.45;
 
     HorizontalLayout {
         width: parent.width;
@@ -97,7 +99,8 @@ component EnhanceGroupHeader inherits Rectangle {
         }
     }
     touch := TouchArea {
-        mouse-cursor: pointer;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.toggle(); }
     }
 }
@@ -114,6 +117,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
     changed activate-trigger => { root.activate-focused(); }
 
     function activate-focused() {
+        if (root.software-gl) { return; }
         if (root.focus-index == 0) { root.set-preset("off"); }
         else if (root.focus-index == 1) { root.open-group = root.open-group == "movie" ? "" : "movie"; }
         else if (root.open-group == "movie") {
@@ -163,7 +167,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
     LanguageRow {
         rem-size: root.rem-size;
         label: "Off";
-        selected: root.preset == "off";
+        selected: root.software-gl || root.preset == "off";
         focused: root.focus-index == 0;
         clicked => { root.focus-index = 0; root.set-preset("off"); }
     }
@@ -172,7 +176,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         border-radius: 0.75 * root.rem-size;
         background: Theme.modal-raised;
         border-width: 1px;
-        border-color: root.is-movie ? Theme.accent : #ffffff12;
+        border-color: !root.software-gl && root.is-movie ? Theme.accent : #ffffff12;
         clip: true;
 
         VerticalLayout {
@@ -182,12 +186,13 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                 rem-size: root.rem-size;
                 title: "Movie";
                 value: root.movie-label;
-                active: root.is-movie;
-                open: root.open-group == "movie";
+                active: !root.software-gl && root.is-movie;
+                open: !root.software-gl && root.open-group == "movie";
+                enabled: !root.software-gl;
                 focused: root.focus-index == 1;
                 toggle => { root.focus-index = 1; root.open-group = root.open-group == "movie" ? "" : "movie"; }
             }
-            if root.open-group == "movie": VerticalLayout {
+            if !root.software-gl && root.open-group == "movie": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;
                 padding-right: 0.45 * root.rem-size;
                 padding-top: 0.2 * root.rem-size;
@@ -233,7 +238,7 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
         border-radius: 0.75 * root.rem-size;
         background: Theme.modal-raised;
         border-width: 1px;
-        border-color: root.is-anime ? Theme.accent : #ffffff12;
+        border-color: !root.software-gl && root.is-anime ? Theme.accent : #ffffff12;
         clip: true;
 
         VerticalLayout {
@@ -243,12 +248,13 @@ export component PlayerEnhanceMenu inherits VerticalLayout {
                 rem-size: root.rem-size;
                 title: "Anime";
                 value: root.anime-label;
-                active: root.is-anime;
-                open: root.open-group == "anime";
+                active: !root.software-gl && root.is-anime;
+                open: !root.software-gl && root.open-group == "anime";
+                enabled: !root.software-gl;
                 focused: root.focus-index == (root.open-group == "movie" ? 6 : 2);
                 toggle => { root.focus-index = root.open-group == "movie" ? 6 : 2; root.open-group = root.open-group == "anime" ? "" : "anime"; }
             }
-            if root.open-group == "anime": VerticalLayout {
+            if !root.software-gl && root.open-group == "anime": VerticalLayout {
                 padding-left: 0.45 * root.rem-size;
                 padding-right: 0.45 * root.rem-size;
                 padding-top: 0.2 * root.rem-size;

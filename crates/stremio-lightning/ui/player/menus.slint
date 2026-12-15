@@ -43,10 +43,11 @@ export component PlayerMenusPopup inherits Rectangle {
         : root.menu == "audio" ? root.audio-tracks.length
         : root.menu == "subtitles" ? root.sub-base + (root.subtitles-enabled ? 3 : 0)
         : root.menu == "options" ? root.options.length
-        : root.menu == "enhance" ? (root.enhance-group == "movie" ? 7 : root.enhance-group == "anime" ? 6 : 3)
+        : root.menu == "enhance" ? (root.enhance-software-gl ? 1 : root.enhance-group == "movie" ? 7 : root.enhance-group == "anime" ? 6 : 3)
         : 0;
     function sync-enhance-group() {
-        root.enhance-group = (root.enhance-preset == "anime-fast" || root.enhance-preset == "anime-balanced" || root.enhance-preset == "anime-hq") ? "anime"
+        root.enhance-group = root.enhance-software-gl ? ""
+            : (root.enhance-preset == "anime-fast" || root.enhance-preset == "anime-balanced" || root.enhance-preset == "anime-hq") ? "anime"
             : (root.enhance-preset == "off" || root.enhance-preset == "" ? "" : "movie");
     }
     function initial-focus-base() -> int {
@@ -121,7 +122,7 @@ export component PlayerMenusPopup inherits Rectangle {
         : 22 * root.rem-size;
     height: root.menu == "speed" ? root.rem-size * 12.6
         : root.menu == "skip" ? root.rem-size * 15.4 + root.skip-rows-height
-        : root.menu == "enhance" ? root.rem-size * ((root.enhance-group == "movie" ? 24.9 : root.enhance-group == "anime" ? 22.4 : 14.5) + (root.enhance-software-gl ? 3.5 : 0))
+        : root.menu == "enhance" ? root.rem-size * (root.enhance-software-gl ? 18.0 : (root.enhance-group == "movie" ? 24.9 : root.enhance-group == "anime" ? 22.4 : 14.5))
         : root.menu == "subtitles" ? root.menu-max
         : root.menu == "audio"
         ? Math.min(root.menu-header + root.rows-height(root.audio-tracks.length), root.menu-max)

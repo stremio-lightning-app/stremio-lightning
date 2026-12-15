@@ -24,10 +24,11 @@ impl MpvSession {
     pub(crate) fn open(
         lookup: GlLookup<'_>,
         mpv_config_path: Option<&str>,
+        software_gl: bool,
         logs: &Logs,
         on_frame: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        let mut mpv = super::mpv_config::create_mpv(mpv_config_path, logs)?;
+        let mut mpv = super::mpv_config::create_mpv(mpv_config_path, software_gl, logs)?;
         mpv.disable_deprecated_events().ok();
         mpv.set_property("terminal", "yes").ok();
         mpv.set_property("msg-level", "all=warn").ok();
