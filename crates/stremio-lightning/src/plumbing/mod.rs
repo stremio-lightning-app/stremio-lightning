@@ -35,4 +35,5 @@ pub mod theme;
 pub mod torrent_meta;
 pub mod tray;
 pub(crate) mod update;
+pub(crate) mod update_session;
 pub mod video_enhancer;

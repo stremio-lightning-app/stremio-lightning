@@ -124,11 +124,12 @@ impl Wiring {
             "Read the plugin and theme folders again.",
         )));
         let app = self.app.clone();
+        let session = self.update_session.clone();
         let window = self.window.clone();
         self.handle.spawn(async move {
             let (level, text) = match update::check_app_update(mods::about::VERSION).await {
                 Ok(info) => {
-                    super::update::apply_update_info(&app, &window, &info, false);
+                    super::update::apply_update_info(&app, &session, &window, &info, false);
                     match &info.new_version {
                         Some(newer) => (
                             logs::Level::Info,

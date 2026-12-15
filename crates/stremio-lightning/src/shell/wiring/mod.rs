@@ -128,6 +128,7 @@ pub(crate) struct Wiring {
     pub(crate) pip: crate::shell::pip::PipController,
     pub(crate) focus_playback: crate::shell::focus_playback::FocusPlayback,
     pub(crate) startup_prefer_x11_for_pip: bool,
+    pub(crate) update_session: Arc<Mutex<crate::plumbing::update_session::UpdateSession>>,
 }
 
 impl Wiring {
@@ -170,6 +171,7 @@ impl Wiring {
             pip,
             focus_playback,
             startup_prefer_x11_for_pip,
+            update_session: Default::default(),
         }
     }
 
