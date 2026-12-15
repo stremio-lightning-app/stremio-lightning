@@ -7,6 +7,16 @@
 
 pub(crate) mod artwork;
 mod format;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod linux_iface;
+#[cfg(target_os = "linux")]
+mod linux_map;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+mod macos_state;
 mod smtc_map;
 mod state;
 #[cfg(windows)]
@@ -132,7 +142,7 @@ pub trait MediaControlsBackend: Send + 'static {
     fn clear(&mut self);
 }
 
-/// No-op backend default used until native OS adapters (#151/#152/#153) are wired in.
+/// No-op backend fallback used on platforms without an active native OS adapter.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoopBackend;
 
@@ -146,14 +156,8 @@ impl MediaControlsBackend for NoopBackend {
 
 enum WorkerMsg {
     AttachWindow(NonZeroIsize),
-    Update {
-        input: MediaSessionInput,
-        at: Instant,
-    },
-    ArtworkReady {
-        generation: u64,
-        bytes: Vec<u8>,
-    },
+    Update(MediaSessionInput, Instant),
+    ArtworkReady(u64, Vec<u8>),
     Clear,
     #[cfg(test)]
     Flush(Sender<()>),
@@ -171,25 +175,29 @@ impl MediaControlsService {
         handle: tokio::runtime::Handle,
         on_command: impl Fn(MediaCommand) + Send + Sync + 'static,
     ) -> Self {
-        let handler: CommandHandler = Arc::new(on_command);
         let (tx, rx) = mpsc::channel();
         let art_tx = tx.clone();
         let artwork_sink: ArtworkSink = Arc::new(move |generation, bytes| {
-            let _ = art_tx.send(WorkerMsg::ArtworkReady { generation, bytes });
+            let _ = art_tx.send(WorkerMsg::ArtworkReady(generation, bytes));
         });
-        let backend = create_platform_backend(handle, handler, artwork_sink);
-        let _ = std::thread::Builder::new()
-            .name("stremio-media-controls".into())
-            .spawn(move || worker_loop(rx, backend));
-        Self { tx }
+        let backend = create_platform_backend(handle, Arc::new(on_command), artwork_sink);
+        Self::spawn_worker(tx, rx, backend)
     }
 
     /// Spawns the Media Session service backed by an explicit [`MediaControlsBackend`].
     pub fn with_backend<B: MediaControlsBackend>(backend: B) -> Self {
         let (tx, rx) = mpsc::channel();
+        Self::spawn_worker(tx, rx, Box::new(backend))
+    }
+
+    fn spawn_worker(
+        tx: Sender<WorkerMsg>,
+        rx: mpsc::Receiver<WorkerMsg>,
+        backend: Box<dyn MediaControlsBackend>,
+    ) -> Self {
         let _ = std::thread::Builder::new()
             .name("stremio-media-controls".into())
-            .spawn(move || worker_loop(rx, Box::new(backend)));
+            .spawn(move || worker_loop(rx, backend));
         Self { tx }
     }
 
@@ -201,10 +209,7 @@ impl MediaControlsService {
 
     /// Submits the latest player snapshot; throttled updates are forwarded to the backend.
     pub fn update(&self, input: MediaSessionInput) {
-        let _ = self.tx.send(WorkerMsg::Update {
-            input,
-            at: Instant::now(),
-        });
+        let _ = self.tx.send(WorkerMsg::Update(input, Instant::now()));
     }
 
     /// Clears and deactivates the OS Media Session.
@@ -214,7 +219,7 @@ impl MediaControlsService {
 
     #[cfg(test)]
     pub(crate) fn update_at(&self, input: MediaSessionInput, at: Instant) {
-        let _ = self.tx.send(WorkerMsg::Update { input, at });
+        let _ = self.tx.send(WorkerMsg::Update(input, at));
     }
 
     #[cfg(test)]
@@ -232,26 +237,34 @@ impl Drop for MediaControlsService {
     }
 }
 
-#[cfg(windows)]
 fn create_platform_backend(
     handle: tokio::runtime::Handle,
     on_command: CommandHandler,
     artwork_sink: ArtworkSink,
 ) -> Box<dyn MediaControlsBackend> {
-    Box::new(windows::WindowsSmtcBackend::new(
-        on_command,
-        handle,
-        artwork_sink,
-    ))
-}
-
-#[cfg(not(windows))]
-fn create_platform_backend(
-    _handle: tokio::runtime::Handle,
-    _on_command: CommandHandler,
-    _artwork_sink: ArtworkSink,
-) -> Box<dyn MediaControlsBackend> {
-    Box::new(NoopBackend)
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (handle, artwork_sink);
+        Box::new(linux::LinuxBackend::new(on_command))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = artwork_sink;
+        Box::new(macos::MacOsBackend::new(handle, on_command))
+    }
+    #[cfg(windows)]
+    {
+        Box::new(windows::WindowsSmtcBackend::new(
+            on_command,
+            handle,
+            artwork_sink,
+        ))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = (handle, on_command, artwork_sink);
+        Box::new(NoopBackend)
+    }
 }
 
 fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControlsBackend>) {
@@ -259,15 +272,13 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControls
     while let Ok(msg) = rx.recv() {
         match msg {
             WorkerMsg::AttachWindow(hwnd) => backend.attach_window(hwnd),
-            WorkerMsg::Update { input, at } => state.apply(&input, at, backend.as_mut()),
-            WorkerMsg::ArtworkReady { generation, bytes } => {
+            WorkerMsg::Update(input, at) => state.apply(&input, at, backend.as_mut()),
+            WorkerMsg::ArtworkReady(generation, bytes) => {
                 backend.apply_artwork(generation, bytes);
             }
             WorkerMsg::Clear => state.clear(backend.as_mut()),
             #[cfg(test)]
-            WorkerMsg::Flush(done) => {
-                let _ = done.send(());
-            }
+            WorkerMsg::Flush(done) => drop(done.send(())),
             WorkerMsg::Shutdown => {
                 state.clear(backend.as_mut());
                 break;
@@ -276,5 +287,7 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControls
     }
 }
 
+#[cfg(test)]
+mod macos_tests;
 #[cfg(test)]
 mod tests;
