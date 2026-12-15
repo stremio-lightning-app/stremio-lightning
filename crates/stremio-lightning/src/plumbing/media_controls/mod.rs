@@ -13,6 +13,10 @@ mod linux;
 mod linux_iface;
 #[cfg(target_os = "linux")]
 mod linux_map;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+mod macos_state;
 mod state;
 
 use std::sync::mpsc::{self, Sender};
@@ -126,7 +130,7 @@ pub trait MediaControlsBackend: Send + 'static {
     fn clear(&mut self);
 }
 
-/// No-op backend fallback for platforms without a native adapter yet.
+/// No-op backend fallback used on platforms without an active native OS adapter.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoopBackend;
 
@@ -218,7 +222,15 @@ fn create_platform_backend(
     Box::new(linux::LinuxBackend::new(on_command))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn create_platform_backend(
+    handle: tokio::runtime::Handle,
+    on_command: CommandHandler,
+) -> Box<dyn MediaControlsBackend> {
+    Box::new(macos::MacOsBackend::new(handle, on_command))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn create_platform_backend(
     _handle: tokio::runtime::Handle,
     _on_command: CommandHandler,
@@ -244,5 +256,7 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControls
     }
 }
 
+#[cfg(test)]
+mod macos_tests;
 #[cfg(test)]
 mod tests;
