@@ -198,14 +198,14 @@ mod tests {
         let suppressed = session.record_check_with_kind(
             &sample_info(true),
             Some("0.3.0"),
-            InstallKind::Unsupported,
+            InstallKind::ExternalManaged,
         );
         assert!(suppressed.available_version.is_empty());
         assert!(suppressed.clear_download_status);
 
         // Unsupported install kind falls back to opening the release URL.
         let snap =
-            session.record_check_with_kind(&sample_info(true), None, InstallKind::Unsupported);
+            session.record_check_with_kind(&sample_info(true), None, InstallKind::ExternalManaged);
         assert_eq!(snap.available_version, "0.3.0");
         assert!(matches!(
             session.begin_install(),
