@@ -153,6 +153,7 @@ fn device_from_mdns(info: &mdns_sd::ServiceInfo) -> Option<CastDevice> {
         .get_addresses_v4()
         .into_iter()
         .next()
+        .copied()
         .map(IpAddr::V4)
         .or_else(|| info.get_addresses().iter().copied().next())?;
     let props = info.get_properties();
