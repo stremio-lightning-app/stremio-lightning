@@ -117,7 +117,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         video.clone(),
         server.clone(),
         tokio,
-        media_controls,
+        media_controls.clone(),
         gamepad,
         pip.clone(),
         focus_playback.clone(),
@@ -189,6 +189,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
             app.clone(),
             pip.clone(),
             focused,
+            media_controls,
             move |focused, was_focused| {
                 let effects = focus_ctrl.on_focus_change(focus_playback::FocusContext {
                     focused,
