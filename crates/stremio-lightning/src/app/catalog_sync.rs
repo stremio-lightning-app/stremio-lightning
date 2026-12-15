@@ -1,24 +1,88 @@
-//! Startup Search History loading and Board/Search catalog range sync for `AppStore`.
+//! Startup local bucket loading and Board/Search catalog range sync for `AppStore`.
 
-use stremio_core::constants::SEARCH_HISTORY_STORAGE_KEY;
+use stremio_core::constants::{
+    LIBRARY_RECENT_STORAGE_KEY, LIBRARY_STORAGE_KEY, NOTIFICATIONS_STORAGE_KEY,
+    PROFILE_STORAGE_KEY, SEARCH_HISTORY_STORAGE_KEY, STREAMING_SERVER_URLS_STORAGE_KEY,
+    STREAMS_STORAGE_KEY,
+};
 use stremio_core::runtime::msg::{Action, ActionCatalogsWithExtra};
-use stremio_core::runtime::{Env, RuntimeAction};
-use stremio_core::types::profile::UID;
+use stremio_core::runtime::{Env, EnvError, RuntimeAction};
+use stremio_core::types::library::LibraryBucket;
+use stremio_core::types::notifications::NotificationsBucket;
+use stremio_core::types::profile::{Profile, UID};
 use stremio_core::types::search_history::SearchHistoryBucket;
+use stremio_core::types::server_urls::ServerUrlsBucket;
+use stremio_core::types::streams::StreamsBucket;
 
+use super::build::StoredBuckets;
 use super::store::AppStore;
 use super::AppModelField;
 use crate::plumbing::env::AppEnv;
+use crate::plumbing::logs::{Level, Logs, Source};
 use crate::screens::search;
 
-/// Loads persisted Search History for `uid`, ignoring missing/corrupt files or mismatched accounts.
-pub(crate) fn load_search_history(tokio: &tokio::runtime::Handle, uid: UID) -> SearchHistoryBucket {
-    match tokio.block_on(AppEnv::get_storage::<SearchHistoryBucket>(
-        SEARCH_HISTORY_STORAGE_KEY,
-    )) {
-        Ok(Some(bucket)) if bucket.uid == uid => bucket,
-        _ => SearchHistoryBucket::new(uid),
+fn unwrap_or_log<T>(result: Result<Option<T>, EnvError>, key: &str, logs: &Logs) -> Option<T> {
+    match result {
+        Ok(value) => value,
+        Err(err) => {
+            logs.record(
+                Source::App,
+                "Storage",
+                Level::Warn,
+                format!("Ignoring unreadable {key}: {}", err.message()),
+            );
+            None
+        }
     }
+}
+
+pub(crate) fn load_profile(tokio: &tokio::runtime::Handle, logs: &Logs) -> Profile {
+    let result = tokio.block_on(AppEnv::get_storage::<Profile>(PROFILE_STORAGE_KEY));
+    unwrap_or_log(result, PROFILE_STORAGE_KEY, logs).unwrap_or_default()
+}
+
+/// Loads persisted core buckets for `uid`, logging read/parse errors and dropping foreign accounts.
+pub(crate) fn load_stored_buckets(
+    tokio: &tokio::runtime::Handle,
+    uid: UID,
+    logs: &Logs,
+) -> StoredBuckets {
+    let (recent, other, streams, server_urls, notifications, search_history) =
+        tokio.block_on(async {
+            tokio::join!(
+                AppEnv::get_storage::<LibraryBucket>(LIBRARY_RECENT_STORAGE_KEY),
+                AppEnv::get_storage::<LibraryBucket>(LIBRARY_STORAGE_KEY),
+                AppEnv::get_storage::<StreamsBucket>(STREAMS_STORAGE_KEY),
+                AppEnv::get_storage::<ServerUrlsBucket>(STREAMING_SERVER_URLS_STORAGE_KEY),
+                AppEnv::get_storage::<NotificationsBucket>(NOTIFICATIONS_STORAGE_KEY),
+                AppEnv::get_storage::<SearchHistoryBucket>(SEARCH_HISTORY_STORAGE_KEY),
+            )
+        });
+
+    let mut library = LibraryBucket::new(uid.clone(), vec![]);
+    if let Some(bucket) = unwrap_or_log(recent, LIBRARY_RECENT_STORAGE_KEY, logs) {
+        library.merge_bucket(bucket);
+    }
+    if let Some(bucket) = unwrap_or_log(other, LIBRARY_STORAGE_KEY, logs) {
+        library.merge_bucket(bucket);
+    }
+    let streams = unwrap_or_log(streams, STREAMS_STORAGE_KEY, logs)
+        .unwrap_or_else(|| StreamsBucket::new(uid.clone()));
+    let server_urls = unwrap_or_log(server_urls, STREAMING_SERVER_URLS_STORAGE_KEY, logs)
+        .unwrap_or_else(|| ServerUrlsBucket::new::<AppEnv>(uid.clone()));
+    let notifications = unwrap_or_log(notifications, NOTIFICATIONS_STORAGE_KEY, logs)
+        .unwrap_or_else(|| NotificationsBucket::new::<AppEnv>(uid.clone(), vec![]));
+    let search_history = unwrap_or_log(search_history, SEARCH_HISTORY_STORAGE_KEY, logs)
+        .unwrap_or_else(|| SearchHistoryBucket::new(uid.clone()));
+
+    StoredBuckets {
+        library,
+        streams,
+        server_urls,
+        notifications,
+        search_history,
+    }
+    .for_uid(uid)
 }
 
 impl AppStore {

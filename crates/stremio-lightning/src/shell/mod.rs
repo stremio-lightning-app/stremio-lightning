@@ -9,6 +9,7 @@ use std::sync::Arc;
 use slint::ComponentHandle;
 
 use crate::app::{App, AppNotice};
+use crate::plumbing::media_controls::{MediaCommand, MediaControlsService};
 use crate::plumbing::stream_server::Supervisor;
 use crate::MainWindow;
 
@@ -72,6 +73,12 @@ fn dispatch_settings_sync(id: u64) {
     }
 }
 
+fn dispatch_media_command(id: u64, cmd: MediaCommand) {
+    if let Some(wiring) = lookup_shell(id) {
+        wiring.handle_media_command(cmd);
+    }
+}
+
 pub(crate) fn dispatch_deep_links(id: u64, window: &MainWindow, targets: &[String]) {
     if let Some(wiring) = lookup_shell(id) {
         deep_link::handle_targets(window, &wiring, targets);
@@ -92,6 +99,17 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
     let focused = Arc::new(AtomicBool::new(true));
     let pip = pip::PipController::default();
     let focus_playback = focus_playback::FocusPlayback::new();
+    let media_shell_id = Arc::new(AtomicU64::new(0));
+    let media_controls = {
+        let weak = window.as_weak();
+        let id_slot = media_shell_id.clone();
+        Arc::new(MediaControlsService::spawn(tokio.clone(), move |cmd| {
+            let id = id_slot.load(Ordering::Acquire);
+            if id != 0 {
+                let _ = weak.upgrade_in_event_loop(move |_| dispatch_media_command(id, cmd));
+            }
+        }))
+    };
     let gamepad = gamepad::spawn(window, app.clone(), focused.clone(), tokio.clone());
     let wiring = Rc::new(wiring::Wiring::new(
         window.as_weak(),
@@ -99,11 +117,13 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         video.clone(),
         server.clone(),
         tokio,
+        media_controls.clone(),
         gamepad,
         pip.clone(),
         focus_playback.clone(),
     ));
     let shell_id = register_shell(&wiring);
+    media_shell_id.store(shell_id, Ordering::Release);
     wiring::wire(window, (*wiring).clone());
 
     {
@@ -169,6 +189,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
             app.clone(),
             pip.clone(),
             focused,
+            media_controls,
             move |focused, was_focused| {
                 let effects = focus_ctrl.on_focus_change(focus_playback::FocusContext {
                     focused,

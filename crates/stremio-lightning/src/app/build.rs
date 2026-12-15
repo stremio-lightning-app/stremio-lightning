@@ -22,7 +22,7 @@ use stremio_core::types::addon::Descriptor;
 use stremio_core::types::events::DismissedEventsBucket;
 use stremio_core::types::library::LibraryBucket;
 use stremio_core::types::notifications::NotificationsBucket;
-use stremio_core::types::profile::Profile;
+use stremio_core::types::profile::{Profile, UID};
 use stremio_core::types::resource::MetaItemPreview;
 use stremio_core::types::search_history::SearchHistoryBucket;
 use stremio_core::types::server_urls::ServerUrlsBucket;
@@ -30,29 +30,88 @@ use stremio_core::types::streams::StreamsBucket;
 
 use super::{AppModel, AppModelField, AppRuntime};
 
+pub struct StoredBuckets {
+    pub library: LibraryBucket,
+    pub streams: StreamsBucket,
+    pub server_urls: ServerUrlsBucket,
+    pub notifications: NotificationsBucket,
+    pub search_history: SearchHistoryBucket,
+}
+
+impl StoredBuckets {
+    pub fn empty(uid: UID) -> Self {
+        Self {
+            library: LibraryBucket::new(uid.clone(), vec![]),
+            streams: StreamsBucket::new(uid.clone()),
+            server_urls: ServerUrlsBucket::new::<AppEnv>(uid.clone()),
+            notifications: NotificationsBucket::new::<AppEnv>(uid.clone(), vec![]),
+            search_history: SearchHistoryBucket::new(uid),
+        }
+    }
+
+    pub fn for_uid(self, uid: UID) -> Self {
+        Self {
+            library: if self.library.uid == uid {
+                self.library
+            } else {
+                LibraryBucket::new(uid.clone(), vec![])
+            },
+            streams: if self.streams.uid == uid {
+                self.streams
+            } else {
+                StreamsBucket::new(uid.clone())
+            },
+            server_urls: if self.server_urls.uid == uid {
+                self.server_urls
+            } else {
+                ServerUrlsBucket::new::<AppEnv>(uid.clone())
+            },
+            notifications: if self.notifications.uid == uid {
+                self.notifications
+            } else {
+                NotificationsBucket::new::<AppEnv>(uid.clone(), vec![])
+            },
+            search_history: if self.search_history.uid == uid {
+                self.search_history
+            } else {
+                SearchHistoryBucket::new(uid)
+            },
+        }
+    }
+}
+
 /// The runtime, and the events it will report. The effects the models asked for are already
 /// queued inside it, so calling this and then [`load_everything`] is all a caller has to do.
 pub fn runtime(profile: Profile) -> (AppRuntime, Receiver<RuntimeEvent<AppEnv, AppModel>>) {
     let uid = profile.uid();
-    runtime_with_history(profile, SearchHistoryBucket::new(uid))
+    runtime_with_storage(profile, StoredBuckets::empty(uid))
 }
 
 pub fn runtime_with_history(
     profile: Profile,
     search_history: SearchHistoryBucket,
 ) -> (AppRuntime, Receiver<RuntimeEvent<AppEnv, AppModel>>) {
+    let mut buckets = StoredBuckets::empty(profile.uid());
+    buckets.search_history = search_history;
+    runtime_with_storage(profile, buckets)
+}
+
+pub fn runtime_with_storage(
+    profile: Profile,
+    buckets: StoredBuckets,
+) -> (AppRuntime, Receiver<RuntimeEvent<AppEnv, AppModel>>) {
     let uid = profile.uid();
-    let search_history = if search_history.uid == uid {
-        search_history
-    } else {
-        SearchHistoryBucket::new(uid.clone())
-    };
+    let StoredBuckets {
+        library,
+        streams,
+        server_urls,
+        notifications,
+        search_history,
+    } = buckets.for_uid(uid.clone());
     // `default()` has nothing to pick from, so a `Load` with no selection would select nothing.
     let (discover, discover_effects) = CatalogWithFilters::<MetaItemPreview>::new(&profile);
     let (installed_addons, installed_effects) = InstalledAddonsWithFilters::new(&profile);
     let (remote_addons, remote_effects) = CatalogWithFilters::<Descriptor>::new(&profile);
-    let library = LibraryBucket::new(uid.clone(), vec![]);
-    let notifications = NotificationsBucket::new::<AppEnv>(uid.clone(), vec![]);
     // The preview is built from the buckets rather than defaulted, so a library that came back
     // with the stored session has its row on the first frame. After that the core keeps it in
     // step with the library by itself: it is stremio-core's model, not a second copy of it.
@@ -67,8 +126,8 @@ pub fn runtime_with_history(
         ctx: Ctx::new(
             profile,
             library,
-            StreamsBucket::new(uid.clone()),
-            ServerUrlsBucket::new::<AppEnv>(uid.clone()),
+            streams,
+            server_urls,
             notifications,
             search_history,
             DismissedEventsBucket::new(uid),
@@ -170,4 +229,42 @@ pub fn pull_from_api(runtime: &AppRuntime) {
         field: None,
         action: Action::Ctx(ActionCtx::PullNotifications),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use stremio_core::types::profile::UserId;
+
+    use super::*;
+
+    #[test]
+    fn stored_buckets_for_uid_drops_foreign_accounts() {
+        let foreign = Some(UserId("other-user".to_owned()));
+        let active = Some(UserId("active-user".to_owned()));
+        let mut buckets = StoredBuckets::empty(foreign.clone());
+        buckets.search_history = serde_json::from_value(json!({
+            "uid": "other-user",
+            "items": { "dune": "2026-10-03T00:00:00Z" }
+        }))
+        .expect("search history");
+        buckets.server_urls = serde_json::from_value(json!({
+            "uid": "other-user",
+            "items": { "http://192.168.1.99:11470/": "2026-10-03T00:00:00Z" }
+        }))
+        .expect("server urls");
+
+        let filtered = buckets.for_uid(active.clone());
+        assert_eq!(filtered.library.uid, active);
+        assert_eq!(filtered.streams.uid, active);
+        assert_eq!(filtered.server_urls.uid, active);
+        assert_eq!(filtered.notifications.uid, active);
+        assert_eq!(filtered.search_history.uid, active);
+        assert!(filtered.search_history.items.is_empty());
+        assert!(!filtered
+            .server_urls
+            .items
+            .keys()
+            .any(|u| u.as_str() == "http://192.168.1.99:11470/"));
+    }
 }

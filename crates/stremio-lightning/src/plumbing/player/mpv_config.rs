@@ -56,7 +56,8 @@ pub(super) fn software_gl_properties(software_gl: bool) -> &'static [(&'static s
 }
 
 /// Initializes libmpv with built-in defaults, optional user `mpv.conf`, and mandatory embedded
-/// invariants (`vo=libmpv`, `osc=no`, `keep-open=no`, `loop-file=no`, no mpv keyboard bindings).
+/// invariants (`vo=libmpv`, `osc=no`, `keep-open=no`, `loop-file=no`, `media-controls=no`, no mpv
+/// keyboard bindings).
 pub(super) fn create_mpv(
     mpv_config_path: Option<&str>,
     software_gl: bool,
@@ -95,6 +96,8 @@ pub(super) fn create_mpv(
         init.set_property("input-vo-keyboard", "no")?;
         init.set_property("keep-open", "no")?;
         init.set_property("loop-file", "no")?;
+        // Prevent mpv from registering a competing OS Media Session (ignored on older libmpv <0.38).
+        let _ = init.set_property("media-controls", "no");
         Ok(())
     })
     .map_err(|error| format!("could not start mpv: {error}"))?;

@@ -9,6 +9,7 @@ mod content_settings;
 mod details;
 mod discord;
 mod logs_about;
+mod media_controls;
 mod mods;
 mod player;
 mod player_enhance;
@@ -34,6 +35,7 @@ use std::sync::{Arc, Mutex};
 use slint::{ComponentHandle, Timer, Weak};
 
 use crate::app::{ActiveScreen, App, ScreenMask};
+use crate::plumbing::media_controls::MediaControlsService;
 use crate::plumbing::skip;
 use crate::plumbing::stream_server::Supervisor;
 use crate::screens::player::skip::SkipSession;
@@ -121,6 +123,7 @@ pub(crate) struct Wiring {
     pub(crate) skip_submit: Arc<Mutex<bool>>,
     pub(crate) mods_disarm: Arc<Timer>,
     pub(crate) discord: Arc<crate::plumbing::discord::DiscordService>,
+    pub(crate) media_controls: Arc<MediaControlsService>,
     pub(crate) gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
     pub(crate) pip: crate::shell::pip::PipController,
     pub(crate) focus_playback: crate::shell::focus_playback::FocusPlayback,
@@ -128,12 +131,14 @@ pub(crate) struct Wiring {
 }
 
 impl Wiring {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         window: Weak<MainWindow>,
         app: Arc<App>,
         video: VideoPlayer,
         server: Arc<Supervisor>,
         handle: tokio::runtime::Handle,
+        media_controls: Arc<MediaControlsService>,
         gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
         pip: crate::shell::pip::PipController,
         focus_playback: crate::shell::focus_playback::FocusPlayback,
@@ -160,6 +165,7 @@ impl Wiring {
             skip_submit: Default::default(),
             mods_disarm: Default::default(),
             discord: Arc::new(crate::plumbing::discord::DiscordService::spawn()),
+            media_controls,
             gamepad,
             pip,
             focus_playback,

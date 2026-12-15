@@ -18,6 +18,7 @@ pub mod links;
 pub mod local_settings;
 pub mod logs;
 pub mod macos_open;
+pub mod media_controls;
 pub(crate) mod oauth;
 pub mod pip_settings;
 pub mod player;

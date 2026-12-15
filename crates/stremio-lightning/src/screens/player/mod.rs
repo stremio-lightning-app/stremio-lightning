@@ -2,15 +2,17 @@
 //! pure subtitle selection (`subtitles`), and stream opening/control (`actions`).
 
 mod actions;
+mod media_session;
 mod open;
 pub(crate) mod skip;
 mod subtitles;
 
 pub use crate::screens::videos::Episode;
 pub(crate) use actions::{
-    ended, load_video, next, paused_changed, scale_changed, seek, time_changed, unload,
-    video_params_changed,
+    ended, load_video, next, paused_changed, previous, resolve_previous_action, scale_changed,
+    seek, time_changed, unload, video_params_changed, PreviousAction,
 };
+pub(crate) use media_session::{is_seekable, session_input as media_session_input};
 pub(crate) use open::{
     open, open_for, open_video, record_external_opened, should_open, OpenResult, VideoOpen,
 };
@@ -49,6 +51,8 @@ pub struct Data {
     pub error: String,
     pub next_label: String,
     pub has_next: bool,
+    pub has_previous: bool,
+    pub previous_video_id: Option<String>,
     pub next_notice: f64,
     pub season: usize,
     pub seasons: Vec<(String, u32)>,
@@ -106,20 +110,7 @@ pub fn data(model: &AppModel, wanted_season: Option<usize>) -> Data {
     let Some(selected) = player.selected.as_ref() else {
         return Data::default();
     };
-    let selected_meta_id = selected.meta_request.as_ref().map(|r| r.path.id.as_str());
-    let meta = player
-        .meta_item
-        .as_ref()
-        .and_then(|item| item.content.as_ref())
-        .and_then(|content| match content {
-            Loadable::Ready(meta) => Some(meta),
-            _ => None,
-        })
-        .or_else(|| {
-            crate::screens::details::meta_item(&model.meta_details).filter(|item| {
-                selected_meta_id.is_none() || Some(item.preview.id.as_str()) == selected_meta_id
-            })
-        });
+    let meta = actions::resolved_meta(model);
     let video_id = selected.stream_request.as_ref().map(|r| r.path.id.clone());
     let (urls, error) = match player.stream.as_ref() {
         Some(Loadable::Ready((urls, _))) => (Some(urls), String::new()),
@@ -170,6 +161,7 @@ pub fn data(model: &AppModel, wanted_season: Option<usize>) -> Data {
             })
         })
         .unwrap_or_default();
+    let previous_video_id = actions::previous_video_id(meta, video_id.as_deref());
     let scale = player
         .stream_state
         .as_ref()
@@ -206,6 +198,8 @@ pub fn data(model: &AppModel, wanted_season: Option<usize>) -> Data {
         error,
         next_label,
         has_next: player.next_video.is_some(),
+        has_previous: previous_video_id.is_some(),
+        previous_video_id,
         next_notice: f64::from(model.ctx.profile.settings.next_video_notification_duration)
             / 1000.0,
         season,

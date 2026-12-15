@@ -36,6 +36,10 @@ _Avoid_: Sources, links, results
 The Video that follows a given Video in the title itself — unreleased Videos are skipped, the last Episode of a season continues into the next season, and the last Episode of the final season has no Next Video.
 _Avoid_: Upcoming, following episode
 
+**Previous Video**:
+The **Video** that precedes a given **Video** in the title itself — unreleased **Videos** are skipped, the first **Episode** of a numbered **Season** continues back into the previous **Season**, **Specials** stay separate from numbered **Seasons**, and the first **Episode** of the first numbered **Season** has no **Previous Video**.
+_Avoid_: Prior episode, last episode
+
 **Next Episode**:
 The label and control for moving to the Next Video.
 _Avoid_: Next video (as a label)
@@ -47,3 +51,7 @@ _Avoid_: Mini player, floating window, popout player
 **Always on Top**:
 A window pinning state that keeps the normal app window above other windows without shrinking or hiding its frame.
 _Avoid_: Pin window, stay on top, PiP (when the full window is meant)
+
+**Media Session**:
+The operating system's active playback surface (hardware media keys, desktop media controls, and lock-screen overlay) bound to the currently open **Video**.
+_Avoid_: Now Playing (as a cross-platform name), MPRIS (as a cross-platform name), SMTC (as a cross-platform name)
