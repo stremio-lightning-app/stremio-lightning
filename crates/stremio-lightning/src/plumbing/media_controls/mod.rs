@@ -5,7 +5,13 @@
 //! Native OS adapters (Linux MPRIS, Windows SMTC, macOS Now Playing) plug into
 //! [`MediaControlsBackend`].
 
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+mod artwork;
 mod format;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+mod macos_state;
 mod state;
 
 use std::sync::mpsc::{self, Sender};
@@ -102,7 +108,7 @@ pub trait MediaControlsBackend: Send + 'static {
     fn clear(&mut self);
 }
 
-/// No-op backend default used until native OS adapters (#151/#152/#153) are wired in.
+/// No-op backend fallback used on platforms without an active native OS adapter.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoopBackend;
 
@@ -131,7 +137,7 @@ pub struct MediaControlsService {
 }
 
 impl MediaControlsService {
-    /// Spawns the Media Session service with the platform's native backend (currently [`NoopBackend`]).
+    /// Spawns the Media Session service with the platform's native backend.
     pub fn spawn(on_command: impl Fn(MediaCommand) + Send + Sync + 'static) -> Self {
         let handler: CommandHandler = Arc::new(on_command);
         let backend = create_platform_backend(handler);
@@ -180,6 +186,12 @@ impl Drop for MediaControlsService {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn create_platform_backend(on_command: CommandHandler) -> macos::MacOsBackend {
+    macos::MacOsBackend::new(on_command)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn create_platform_backend(_on_command: CommandHandler) -> NoopBackend {
     NoopBackend
 }
@@ -202,5 +214,7 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControls
     }
 }
 
+#[cfg(test)]
+mod macos_tests;
 #[cfg(test)]
 mod tests;
