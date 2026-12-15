@@ -24,7 +24,6 @@ pub(crate) mod shortcuts;
 pub(crate) mod theme_apply;
 pub(crate) mod tray;
 pub(crate) mod video_host;
-mod video_host_state;
 pub(crate) mod view;
 pub(crate) mod windows_frame;
 pub(crate) mod winit_host;
