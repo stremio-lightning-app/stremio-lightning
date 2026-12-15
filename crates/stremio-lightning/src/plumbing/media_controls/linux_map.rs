@@ -111,7 +111,9 @@ mod tests {
             title: "Good News About Hell (1x1)".to_owned(),
             artist: Some("Severance".to_owned()),
             album: Some("Season 1".to_owned()),
-            artwork_url: Some("https://images.metahub.space/poster/medium/tt11280740/img".to_owned()),
+            artwork_url: Some(
+                "https://images.metahub.space/poster/medium/tt11280740/img".to_owned(),
+            ),
         };
 
         let m = build_metadata(&input, Some(3420.5));
@@ -150,9 +152,18 @@ mod tests {
 
     #[test]
     fn playback_status_and_time_conversions_round_trip() {
-        assert_eq!(map_playback_status(PlaybackStatus::Playing), MprisStatus::Playing);
-        assert_eq!(map_playback_status(PlaybackStatus::Paused), MprisStatus::Paused);
-        assert_eq!(map_playback_status(PlaybackStatus::Stopped), MprisStatus::Stopped);
+        assert_eq!(
+            map_playback_status(PlaybackStatus::Playing),
+            MprisStatus::Playing
+        );
+        assert_eq!(
+            map_playback_status(PlaybackStatus::Paused),
+            MprisStatus::Paused
+        );
+        assert_eq!(
+            map_playback_status(PlaybackStatus::Stopped),
+            MprisStatus::Stopped
+        );
 
         assert_eq!(secs_to_time(12.5), Time::from_micros(12_500_000));
         assert_eq!(secs_to_time(-5.25), Time::from_micros(-5_250_000));

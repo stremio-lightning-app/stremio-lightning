@@ -85,16 +85,31 @@ fn metadata_and_artwork_follow_stremio_web_and_spoiler_safe_rules() {
     );
     assert_eq!(art.as_deref(), Some("https://img.example/poster.jpg"));
     assert_eq!(
-        resolve_artwork_url(None, Some("https://img.example/bg.jpg"), Some("https://img.example/logo.png")).as_deref(),
+        resolve_artwork_url(
+            None,
+            Some("https://img.example/bg.jpg"),
+            Some("https://img.example/logo.png")
+        )
+        .as_deref(),
         Some("https://img.example/bg.jpg")
     );
     assert_eq!(
-        resolve_artwork_url(Some(""), Some("file:///local.png"), Some("https://img.example/logo.png")).as_deref(),
+        resolve_artwork_url(
+            Some(""),
+            Some("file:///local.png"),
+            Some("https://img.example/logo.png")
+        )
+        .as_deref(),
         Some("https://img.example/logo.png")
     );
     assert_eq!(resolve_artwork_url(None, None, None), None);
 
-    let ep = format_metadata("Severance", Some("Good News About Hell"), Some((1, 1)), art.clone());
+    let ep = format_metadata(
+        "Severance",
+        Some("Good News About Hell"),
+        Some((1, 1)),
+        art.clone(),
+    );
     assert_eq!(ep.title, "Good News About Hell (1x1)");
     assert_eq!(ep.artist.as_deref(), Some("Severance"));
 
@@ -127,7 +142,10 @@ fn lifecycle_activates_paused_switches_episodes_without_clear_and_clears_once() 
     assert_eq!(events.len(), 4);
     assert!(matches!(events[0], SpyEvent::Metadata(ref m) if m.title == "Pilot (1x1)"));
     assert!(matches!(events[1], SpyEvent::Capabilities(_)));
-    assert!(matches!(events[2], SpyEvent::Playback(PlaybackStatus::Paused, _)));
+    assert!(matches!(
+        events[2],
+        SpyEvent::Playback(PlaybackStatus::Paused, _)
+    ));
     assert!(matches!(events[3], SpyEvent::Volume(v) if (v - 0.8).abs() < 1e-6));
 
     // Switching Episodes updates metadata & playback without calling clear() in between.
@@ -138,8 +156,12 @@ fn lifecycle_activates_paused_switches_episodes_without_clear_and_clears_once() 
     svc.flush();
     let events = spy.take();
     assert!(!events.iter().any(|e| matches!(e, SpyEvent::Clear)));
-    assert!(events.iter().any(|e| matches!(e, SpyEvent::Metadata(m) if m.title == "Half Loop (1x2)")));
-    assert!(events.iter().any(|e| matches!(e, SpyEvent::Playback(PlaybackStatus::Paused, _))));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, SpyEvent::Metadata(m) if m.title == "Half Loop (1x2)")));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, SpyEvent::Playback(PlaybackStatus::Paused, _))));
 
     // Clearing deactivates once; repeated clears are no-ops.
     svc.clear();
@@ -154,7 +176,10 @@ fn timeline_throttling_interpolates_clock_and_syncs_speed_drift_seek_and_duratio
     let svc = MediaControlsService::with_backend(spy.clone());
     let t0 = Instant::now();
 
-    svc.update_at(sample_input("Pilot (1x1)", PlaybackStatus::Playing, 10.0), t0);
+    svc.update_at(
+        sample_input("Pilot (1x1)", PlaybackStatus::Playing, 10.0),
+        t0,
+    );
     svc.flush();
     let _ = spy.take();
 

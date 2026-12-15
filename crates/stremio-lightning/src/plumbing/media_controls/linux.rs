@@ -57,9 +57,7 @@ impl MediaControlsBackend for LinuxBackend {
     }
 
     fn set_playback(&mut self, status: PlaybackStatus, timeline: TimelineState) {
-        let _ = self
-            .tx
-            .send(BackendUpdate::Playback { status, timeline });
+        let _ = self.tx.send(BackendUpdate::Playback { status, timeline });
     }
 
     fn set_capabilities(&mut self, capabilities: MediaCapabilities) {
