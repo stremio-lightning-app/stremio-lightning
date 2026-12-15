@@ -53,7 +53,7 @@ pub(crate) fn install(
 
     let weak: Weak<MainWindow> = window.as_weak();
     let cursor = Rc::new(Cell::new(LogicalPosition::new(0.0, 0.0)));
-    let icon_installed = Rc::new(Cell::new(false));
+    let window_initialized = Rc::new(Cell::new(false));
     let frame_state = super::windows_frame::FrameState::default();
     let was_focused = Rc::new(Cell::new(true));
     let modifiers = Rc::new(Cell::new(ModifiersState::empty()));
@@ -61,7 +61,7 @@ pub(crate) fn install(
     window
         .window()
         .on_winit_window_event(move |slint_window, event| {
-            if !icon_installed.get()
+            if !window_initialized.get()
                 && slint_window
                     .with_winit_window(|winit_window: &Window| {
                         match icon() {
@@ -77,7 +77,7 @@ pub(crate) fn install(
                     })
                     .is_some()
             {
-                icon_installed.set(true);
+                window_initialized.set(true);
             }
             frame_state.handle_event(slint_window, event);
 

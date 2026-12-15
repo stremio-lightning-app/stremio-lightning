@@ -30,7 +30,6 @@ pub fn format_metadata(
             MediaMetadata {
                 title,
                 artist: (!name.is_empty()).then(|| name.to_owned()),
-                album: None,
                 artwork_url,
             }
         }
@@ -41,14 +40,13 @@ pub fn format_metadata(
                 ep_title.to_owned()
             },
             artist: None,
-            album: None,
             artwork_url,
         },
     }
 }
 
 /// Resolves spoiler-safe artwork strictly in `poster -> background -> logo` order.
-/// Episode thumbnails are intentionally excluded so spoilers never appear on lock screens.
+/// Only `https://` URLs are accepted; Episode thumbnails are intentionally excluded.
 pub fn resolve_artwork_url(
     poster: Option<&str>,
     background: Option<&str>,
@@ -58,6 +56,6 @@ pub fn resolve_artwork_url(
         .into_iter()
         .flatten()
         .map(str::trim)
-        .find(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .find(|u| u.starts_with("https://"))
         .map(str::to_owned)
 }

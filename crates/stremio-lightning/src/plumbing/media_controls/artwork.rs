@@ -1,179 +1,184 @@
-//! Cancellable async in-memory artwork fetcher for OS Media Session backends.
+//! Shared async HTTPS artwork loader for native OS Media Session backends (macOS, Windows).
 //!
-//! Fetches spoiler-safe artwork over HTTP(S) on Tokio with a strict memory cap and a monotonic
-//! generation token so rapid Video switches cancel in-flight requests and drop stale results.
+//! Enforces `https://`-only URLs, a 5 MiB size cap (via `Content-Length` pre-check and streaming
+//! chunk guard), a 10-second timeout, monotonic generation cancellation, and URL deduplication
+//! that clears `last_url` on failure so transient network errors retry cleanly.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+#![allow(dead_code)] // Consumed by macOS (#157) and Windows (#158) backends.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
+/// Maximum permitted artwork payload size (5 MiB).
+pub const MAX_ARTWORK_BYTES: usize = 5 * 1024 * 1024;
 
-/// Maximum artwork payload buffered in memory (5 MiB).
-pub(crate) const MAX_ARTWORK_BYTES: usize = 5 * 1024 * 1024;
+/// Request timeout for artwork downloads.
+pub const ARTWORK_TIMEOUT: Duration = Duration::from_secs(10);
 
-const ARTWORK_TIMEOUT: Duration = Duration::from_secs(10);
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ArtworkError {
-    InvalidScheme,
-    HttpStatus(u16),
-    TooLarge,
-    EmptyBody,
-    Transport(String),
+/// Downloaded artwork payload delivered to an OS backend callback.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArtworkData {
+    pub url: String,
+    pub bytes: Vec<u8>,
+    pub content_type: Option<String>,
 }
 
-/// Outcome of scheduling an artwork fetch.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ArtworkRequest {
-    /// Same URL is already loaded or in flight; no new fetch started.
-    Unchanged,
-    /// Artwork was cleared (URL was absent or blank); any in-flight fetch was cancelled.
-    Cleared,
-    /// A new async fetch was started with this generation token.
-    Started(u64),
-}
+type FetchFuture = Pin<Box<dyn Future<Output = Result<ArtworkData, String>> + Send>>;
+type FetchFn = Arc<dyn Fn(String) -> FetchFuture + Send + Sync>;
 
-/// Manages at most one in-flight artwork fetch with generation-based stale-result rejection.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
-pub(crate) struct ArtworkLoader {
-    tokio: Handle,
-    client: reqwest::Client,
-    max_bytes: usize,
-    generation: Arc<AtomicU64>,
-    in_flight: Option<JoinHandle<()>>,
+#[derive(Default)]
+struct LoaderState {
+    generation: u64,
     last_url: Option<String>,
 }
 
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
-impl ArtworkLoader {
-    pub(crate) fn new(tokio: Handle) -> Self {
-        Self::with_max_bytes(tokio, MAX_ARTWORK_BYTES)
-    }
+/// Async artwork loader with generation-based cancellation and retry-on-failure deduplication.
+#[derive(Clone)]
+pub struct ArtworkLoader {
+    handle: tokio::runtime::Handle,
+    state: Arc<Mutex<LoaderState>>,
+    fetcher: FetchFn,
+}
 
-    pub(crate) fn with_max_bytes(tokio: Handle, max_bytes: usize) -> Self {
+impl ArtworkLoader {
+    /// Creates an [`ArtworkLoader`] backed by `reqwest` on the given Tokio runtime handle.
+    pub fn new(handle: tokio::runtime::Handle) -> Self {
         let client = reqwest::Client::builder()
             .timeout(ARTWORK_TIMEOUT)
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+        Self::with_fetcher(handle, move |url| {
+            let client = client.clone();
+            Box::pin(async move { fetch_artwork(&client, &url).await })
+        })
+    }
+
+    pub(crate) fn with_fetcher<F>(handle: tokio::runtime::Handle, fetcher: F) -> Self
+    where
+        F: Fn(String) -> FetchFuture + Send + Sync + 'static,
+    {
         Self {
-            tokio,
-            client,
-            max_bytes,
-            generation: Arc::new(AtomicU64::new(0)),
-            in_flight: None,
-            last_url: None,
+            handle,
+            state: Arc::new(Mutex::new(LoaderState::default())),
+            fetcher: Arc::new(fetcher),
         }
     }
 
-    /// Requests artwork for `url`. Cancels any previous fetch when the URL changes or clears.
-    pub(crate) fn request(
-        &mut self,
-        url: Option<&str>,
-        on_loaded: impl FnOnce(u64, Vec<u8>) + Send + 'static,
-    ) -> ArtworkRequest {
-        let normalized = url.map(str::trim).filter(|u| !u.is_empty());
-        let Some(target) = normalized else {
-            self.cancel();
-            return ArtworkRequest::Cleared;
+    /// Requests artwork for `url`, invoking `on_loaded(generation, data)` if it completes while
+    /// still current. Returns `None` if `url` is not `https://` or matches the already-active URL.
+    pub fn request<F>(&self, url: &str, on_loaded: F) -> Option<u64>
+    where
+        F: FnOnce(u64, ArtworkData) + Send + 'static,
+    {
+        let trimmed = url.trim();
+        if !trimmed.starts_with("https://") {
+            return None;
+        }
+        let gen = {
+            let mut state = self.state.lock().unwrap();
+            if state.last_url.as_deref() == Some(trimmed) {
+                return None;
+            }
+            state.generation = state.generation.saturating_add(1);
+            state.last_url = Some(trimmed.to_owned());
+            state.generation
         };
-        if self.last_url.as_deref() == Some(target) {
-            return ArtworkRequest::Unchanged;
-        }
 
-        if let Some(handle) = self.in_flight.take() {
-            handle.abort();
-        }
-        let gen = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
-        self.last_url = Some(target.to_owned());
-
-        let client = self.client.clone();
-        let owned_url = target.to_owned();
-        let max_bytes = self.max_bytes;
-        let current_gen = Arc::clone(&self.generation);
-
-        let task = self.tokio.spawn(async move {
-            let Ok(bytes) = fetch_artwork_bytes(&client, &owned_url, max_bytes).await else {
-                return;
+        let url_owned = trimmed.to_owned();
+        let state = Arc::clone(&self.state);
+        let fut = (self.fetcher)(url_owned);
+        self.handle.spawn(async move {
+            let result = fut.await;
+            let current = {
+                let mut guard = state.lock().unwrap();
+                if guard.generation != gen {
+                    return;
+                }
+                if result.is_err() {
+                    guard.last_url = None;
+                    return;
+                }
+                guard.generation
             };
-            if current_gen.load(Ordering::Acquire) == gen {
-                on_loaded(gen, bytes);
+            if let Ok(data) = result {
+                on_loaded(current, data);
             }
         });
-        self.in_flight = Some(task);
-        ArtworkRequest::Started(gen)
+        Some(gen)
     }
 
-    /// Cancels any in-flight fetch and forgets the last requested URL.
-    pub(crate) fn cancel(&mut self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        if let Some(handle) = self.in_flight.take() {
-            handle.abort();
-        }
-        self.last_url = None;
+    /// Cancels any in-flight fetch and resets URL deduplication, returning the new generation.
+    pub fn clear(&self) -> u64 {
+        let mut state = self.state.lock().unwrap();
+        state.generation = state.generation.saturating_add(1);
+        state.last_url = None;
+        state.generation
     }
 
-    /// Returns `true` if `gen` still matches the active artwork generation.
-    pub(crate) fn is_current(&self, gen: u64) -> bool {
-        gen != 0 && self.generation.load(Ordering::Acquire) == gen
+    /// Returns the latest monotonic generation token for staleness checks on backend threads.
+    pub fn generation(&self) -> u64 {
+        self.state.lock().unwrap().generation
     }
 }
 
-impl Drop for ArtworkLoader {
-    fn drop(&mut self) {
-        self.cancel();
+/// Fetches an `https://` artwork URL with a 5 MiB cap on both `Content-Length` and streamed body.
+pub(crate) async fn fetch_artwork(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<ArtworkData, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("artwork URL must use https://".to_owned());
     }
+    fetch_response(client, trimmed, MAX_ARTWORK_BYTES).await
 }
 
-/// Fetches an HTTP(S) artwork payload in memory, rejecting oversized or empty bodies.
-pub(crate) async fn fetch_artwork_bytes(
+pub(crate) async fn fetch_response(
     client: &reqwest::Client,
     url: &str,
     max_bytes: usize,
-) -> Result<Vec<u8>, ArtworkError> {
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err(ArtworkError::InvalidScheme);
-    }
-
+) -> Result<ArtworkData, String> {
     let mut response = client
         .get(url)
         .send()
         .await
-        .map_err(|err| ArtworkError::Transport(err.to_string()))?;
-
-    let status = response.status();
-    if !status.is_success() {
-        return Err(ArtworkError::HttpStatus(status.as_u16()));
+        .map_err(|err| format!("artwork request failed: {err}"))?;
+    if !response.status().is_success() {
+        return Err(format!("artwork HTTP status {}", response.status()));
     }
-
-    if let Some(content_len) = response.content_length() {
-        if content_len > max_bytes as u64 {
-            return Err(ArtworkError::TooLarge);
+    if let Some(len) = response.content_length() {
+        if len > max_bytes as u64 {
+            return Err(format!("artwork exceeds {max_bytes} byte limit"));
         }
     }
-
-    let capacity = response
-        .content_length()
-        .and_then(|n| usize::try_from(n).ok())
-        .map(|n| n.min(max_bytes))
-        .unwrap_or(0);
-    let mut bytes = Vec::with_capacity(capacity);
-
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|err| ArtworkError::Transport(err.to_string()))?
+        .map_err(|err| format!("artwork body read failed: {err}"))?
     {
         if bytes.len().saturating_add(chunk.len()) > max_bytes {
-            return Err(ArtworkError::TooLarge);
+            return Err(format!("artwork stream exceeded {max_bytes} byte limit"));
         }
         bytes.extend_from_slice(&chunk);
     }
-
     if bytes.is_empty() {
-        return Err(ArtworkError::EmptyBody);
+        return Err("artwork body was empty".to_owned());
     }
-    Ok(bytes)
+    Ok(ArtworkData {
+        url: url.to_owned(),
+        bytes,
+        content_type,
+    })
 }
+
+#[cfg(test)]
+#[path = "artwork_tests.rs"]
+mod tests;

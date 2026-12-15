@@ -5,7 +5,7 @@
 //! Native OS adapters (Linux MPRIS, Windows SMTC, macOS Now Playing) plug into
 //! [`MediaControlsBackend`].
 
-mod artwork;
+pub(crate) mod artwork;
 mod format;
 mod smtc_map;
 mod state;
@@ -14,6 +14,7 @@ mod windows;
 #[cfg(windows)]
 mod windows_session;
 
+use std::num::NonZeroIsize;
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::time::Instant;
@@ -22,6 +23,9 @@ pub use format::{format_metadata, resolve_artwork_url};
 pub use state::TIMELINE_DRIFT_SECS;
 
 use state::SessionState;
+
+/// Default relative seek interval (in seconds) when user settings omit or zero it.
+pub const DEFAULT_SEEK_STEP_SECS: f64 = 10.0;
 
 /// Thread-safe callback invoked by OS backends when an inbound hardware/desktop command arrives.
 pub type CommandHandler = Arc<dyn Fn(MediaCommand) + Send + Sync>;
@@ -35,7 +39,6 @@ pub(crate) type ArtworkSink = Arc<dyn Fn(u64, Vec<u8>) + Send + Sync>;
 pub struct MediaMetadata {
     pub title: String,
     pub artist: Option<String>,
-    pub album: Option<String>,
     pub artwork_url: Option<String>,
 }
 
@@ -54,6 +57,8 @@ pub struct TimelineState {
     pub position_secs: f64,
     pub duration_secs: Option<f64>,
     pub rate: f64,
+    /// True only when this update represents an explicit seek or >2.0s position discontinuity.
+    pub is_seek: bool,
 }
 
 impl Default for TimelineState {
@@ -62,16 +67,29 @@ impl Default for TimelineState {
             position_secs: 0.0,
             duration_secs: None,
             rate: 1.0,
+            is_seek: false,
         }
     }
 }
 
 /// Navigation and seeking capabilities exposed to the OS Media Session.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MediaCapabilities {
     pub can_go_next: bool,
     pub can_go_previous: bool,
     pub can_seek: bool,
+    pub seek_step_secs: f64,
+}
+
+impl Default for MediaCapabilities {
+    fn default() -> Self {
+        Self {
+            can_go_next: false,
+            can_go_previous: false,
+            can_seek: false,
+            seek_step_secs: DEFAULT_SEEK_STEP_SECS,
+        }
+    }
 }
 
 /// Inbound playback and window commands received from the OS Media Session.
@@ -105,7 +123,7 @@ pub struct MediaSessionInput {
 
 /// OS boundary seam implemented by per-platform adapters (MPRIS, SMTC, Now Playing) and test spies.
 pub trait MediaControlsBackend: Send + 'static {
-    fn attach_window(&mut self, _raw_hwnd: isize) {}
+    fn attach_window(&mut self, _hwnd: NonZeroIsize) {}
     fn set_metadata(&mut self, metadata: &MediaMetadata);
     fn set_playback(&mut self, status: PlaybackStatus, timeline: TimelineState);
     fn set_capabilities(&mut self, capabilities: MediaCapabilities);
@@ -114,7 +132,7 @@ pub trait MediaControlsBackend: Send + 'static {
     fn clear(&mut self);
 }
 
-/// No-op backend default used on platforms without a wired native OS adapter yet.
+/// No-op backend default used until native OS adapters (#151/#152/#153) are wired in.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoopBackend;
 
@@ -127,7 +145,7 @@ impl MediaControlsBackend for NoopBackend {
 }
 
 enum WorkerMsg {
-    AttachWindow(isize),
+    AttachWindow(NonZeroIsize),
     Update {
         input: MediaSessionInput,
         at: Instant,
@@ -149,13 +167,8 @@ pub struct MediaControlsService {
 
 impl MediaControlsService {
     /// Spawns the Media Session service with the platform's native backend.
-    pub fn spawn(on_command: impl Fn(MediaCommand) + Send + Sync + 'static) -> Self {
-        Self::spawn_with_runtime(tokio::runtime::Handle::try_current().ok(), on_command)
-    }
-
-    /// Spawns the Media Session service with an explicit Tokio runtime handle for async artwork.
-    pub fn spawn_with_runtime(
-        tokio: Option<tokio::runtime::Handle>,
+    pub fn spawn(
+        handle: tokio::runtime::Handle,
         on_command: impl Fn(MediaCommand) + Send + Sync + 'static,
     ) -> Self {
         let handler: CommandHandler = Arc::new(on_command);
@@ -164,7 +177,7 @@ impl MediaControlsService {
         let artwork_sink: ArtworkSink = Arc::new(move |generation, bytes| {
             let _ = art_tx.send(WorkerMsg::ArtworkReady { generation, bytes });
         });
-        let backend = create_platform_backend(handler, tokio, artwork_sink);
+        let backend = create_platform_backend(handle, handler, artwork_sink);
         let _ = std::thread::Builder::new()
             .name("stremio-media-controls".into())
             .spawn(move || worker_loop(rx, backend));
@@ -181,8 +194,9 @@ impl MediaControlsService {
     }
 
     /// Binds a native top-level window handle (e.g. Win32 `HWND`) once the shell window exists.
-    pub fn attach_window_handle(&self, raw_hwnd: isize) {
-        let _ = self.tx.send(WorkerMsg::AttachWindow(raw_hwnd));
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn attach_window_handle(&self, hwnd: NonZeroIsize) {
+        let _ = self.tx.send(WorkerMsg::AttachWindow(hwnd));
     }
 
     /// Submits the latest player snapshot; throttled updates are forwarded to the backend.
@@ -220,21 +234,21 @@ impl Drop for MediaControlsService {
 
 #[cfg(windows)]
 fn create_platform_backend(
+    handle: tokio::runtime::Handle,
     on_command: CommandHandler,
-    tokio: Option<tokio::runtime::Handle>,
     artwork_sink: ArtworkSink,
 ) -> Box<dyn MediaControlsBackend> {
     Box::new(windows::WindowsSmtcBackend::new(
         on_command,
-        tokio,
+        handle,
         artwork_sink,
     ))
 }
 
 #[cfg(not(windows))]
 fn create_platform_backend(
+    _handle: tokio::runtime::Handle,
     _on_command: CommandHandler,
-    _tokio: Option<tokio::runtime::Handle>,
     _artwork_sink: ArtworkSink,
 ) -> Box<dyn MediaControlsBackend> {
     Box::new(NoopBackend)
@@ -262,7 +276,5 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControls
     }
 }
 
-#[cfg(test)]
-mod artwork_tests;
 #[cfg(test)]
 mod tests;

@@ -1,179 +1,214 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 
-use super::artwork::{fetch_artwork_bytes, ArtworkError, ArtworkLoader, ArtworkRequest};
+use super::*;
 
-async fn spawn_http_server(
-    handler: impl Fn(String) -> (String, Vec<u8>, Duration) + Send + Sync + 'static,
-) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let handler = Arc::new(handler);
-    tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let handler = Arc::clone(&handler);
-            tokio::spawn(async move {
-                let mut req_buf = [0u8; 1024];
-                let n = stream.read(&mut req_buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(&req_buf[..n]);
-                let path = req
-                    .lines()
-                    .next()
-                    .and_then(|line| line.split_whitespace().nth(1))
-                    .unwrap_or("/")
-                    .to_owned();
-                let (headers, body, delay) = handler(path);
-                if !delay.is_zero() {
-                    tokio::time::sleep(delay).await;
-                }
-                let _ = stream.write_all(headers.as_bytes()).await;
-                let _ = stream.write_all(&body).await;
-                let _ = stream.shutdown().await;
-            });
-        }
-    });
-    format!("http://{addr}")
-}
-
-#[test]
-fn fetch_artwork_bytes_enforces_scheme_status_empty_and_size_caps() {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-
-    rt.block_on(async {
-        let base = spawn_http_server(|path| match path.as_str() {
-            "/ok.jpg" => {
-                let body = vec![0xFF, 0xD8, 0xFF, 0xD9];
-                let headers = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                (headers, body, Duration::ZERO)
-            }
-            "/too-large-header.jpg" => {
-                let headers = "HTTP/1.1 200 OK\r\nContent-Length: 999999\r\nConnection: close\r\n\r\n".to_owned();
-                (headers, vec![1, 2, 3], Duration::ZERO)
-            }
-            "/too-large-stream.jpg" => {
-                // No Content-Length header so the streaming chunk cap is exercised.
-                let headers = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_owned();
-                (headers, vec![0xAB; 256], Duration::ZERO)
-            }
-            "/empty.jpg" => (
-                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
-                Vec::new(),
-                Duration::ZERO,
-            ),
-            _ => (
-                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
-                Vec::new(),
-                Duration::ZERO,
-            ),
-        })
-        .await;
-
-        let client = reqwest::Client::new();
-
-        assert_eq!(
-            fetch_artwork_bytes(&client, "file:///poster.jpg", 128).await,
-            Err(ArtworkError::InvalidScheme)
-        );
-        assert_eq!(
-            fetch_artwork_bytes(&client, &format!("{base}/ok.jpg"), 128).await,
-            Ok(vec![0xFF, 0xD8, 0xFF, 0xD9])
-        );
-        assert_eq!(
-            fetch_artwork_bytes(&client, &format!("{base}/too-large-header.jpg"), 128).await,
-            Err(ArtworkError::TooLarge)
-        );
-        assert_eq!(
-            fetch_artwork_bytes(&client, &format!("{base}/too-large-stream.jpg"), 128).await,
-            Err(ArtworkError::TooLarge)
-        );
-        assert_eq!(
-            fetch_artwork_bytes(&client, &format!("{base}/empty.jpg"), 128).await,
-            Err(ArtworkError::EmptyBody)
-        );
-        assert_eq!(
-            fetch_artwork_bytes(&client, &format!("{base}/missing.jpg"), 128).await,
-            Err(ArtworkError::HttpStatus(404))
-        );
-    });
-}
-
-#[test]
-fn artwork_loader_deduplicates_cancels_stale_fetches_and_clears() {
-    let rt = tokio::runtime::Builder::new_multi_thread()
+fn test_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
-        .unwrap();
+        .unwrap()
+}
 
-    let base = rt.block_on(spawn_http_server(|path| match path.as_str() {
-        "/slow.jpg" => {
-            let body = b"stale-poster".to_vec();
-            let headers = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            (headers, body, Duration::from_millis(250))
-        }
-        "/fast.jpg" => {
-            let body = b"fresh-poster".to_vec();
-            let headers = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            (headers, body, Duration::ZERO)
-        }
-        _ => (
-            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
-            Vec::new(),
-            Duration::ZERO,
-        ),
-    }));
+#[test]
+fn rejects_non_https_urls_and_deduplicates_identical_requests() {
+    let rt = test_runtime();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_c = Arc::clone(&calls);
+    let loader = ArtworkLoader::with_fetcher(rt.handle().clone(), move |url| {
+        calls_c.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            Ok(ArtworkData {
+                url,
+                bytes: vec![1, 2, 3],
+                content_type: Some("image/jpeg".to_owned()),
+            })
+        })
+    });
 
-    let mut loader = ArtworkLoader::new(rt.handle().clone());
-    let delivered: Arc<Mutex<Vec<(u64, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
+    assert_eq!(loader.request("http://img.example/a.jpg", |_, _| {}), None);
+    assert_eq!(loader.request("file:///tmp/a.jpg", |_, _| {}), None);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 
-    // Start slow fetch for Video A.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let gen1 = loader.request("https://img.example/a.jpg", move |g, data| {
+        let _ = tx.send((g, data));
+    });
+    assert_eq!(gen1, Some(1));
+    // Duplicate URL while active is deduplicated.
+    assert_eq!(loader.request("https://img.example/a.jpg", |_, _| {}), None);
+    let (g, data) = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(g, 1);
+    assert_eq!(data.bytes, vec![1, 2, 3]);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Clearing resets deduplication and advances generation.
+    assert_eq!(loader.clear(), 2);
+    let (tx2, rx2) = std::sync::mpsc::channel();
+    assert_eq!(
+        loader.request("https://img.example/a.jpg", move |g, data| {
+            let _ = tx2.send((g, data));
+        }),
+        Some(3)
+    );
+    let (g2, _) = rx2.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(g2, 3);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn cancels_stale_fetches_on_newer_request_and_clear() {
+    let rt = test_runtime();
+    let gate = Arc::new(Notify::new());
+    let gate_c = Arc::clone(&gate);
+    let delivered = Arc::new(Mutex::new(Vec::new()));
+
+    let loader = ArtworkLoader::with_fetcher(rt.handle().clone(), move |url| {
+        let gate = Arc::clone(&gate_c);
+        Box::pin(async move {
+            if url.ends_with("slow.jpg") {
+                gate.notified().await;
+            }
+            Ok(ArtworkData {
+                url,
+                bytes: vec![9, 9],
+                content_type: None,
+            })
+        })
+    });
+
     let d1 = Arc::clone(&delivered);
-    let slow_url = format!("{base}/slow.jpg");
-    let first = loader.request(Some(&slow_url), move |gen, bytes| {
-        d1.lock().unwrap().push((gen, bytes));
-    });
-    let ArtworkRequest::Started(gen1) = first else {
-        panic!("expected Started for slow URL, got {first:?}");
-    };
-    assert!(loader.is_current(gen1));
+    assert_eq!(
+        loader.request("https://img.example/slow.jpg", move |g, data| {
+            d1.lock().unwrap().push((g, data.url));
+        }),
+        Some(1)
+    );
 
-    // Requesting the exact same URL again is a no-op.
-    let dup = loader.request(Some(&slow_url), |_, _| {});
-    assert_eq!(dup, ArtworkRequest::Unchanged);
-
-    // Rapid switch to Video B cancels slow fetch and supersedes its generation.
+    // Newer request supersedes gen 1 before it completes.
+    let (tx, rx) = std::sync::mpsc::channel();
     let d2 = Arc::clone(&delivered);
-    let fast_url = format!("{base}/fast.jpg");
-    let second = loader.request(Some(&fast_url), move |gen, bytes| {
-        d2.lock().unwrap().push((gen, bytes));
+    assert_eq!(
+        loader.request("https://img.example/fast.jpg", move |g, data| {
+            d2.lock().unwrap().push((g, data.url.clone()));
+            let _ = tx.send(g);
+        }),
+        Some(2)
+    );
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), 2);
+    gate.notify_waiters();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        *delivered.lock().unwrap(),
+        vec![(2, "https://img.example/fast.jpg".to_owned())]
+    );
+}
+
+#[test]
+fn clears_last_url_on_failure_so_transient_errors_retry() {
+    let rt = test_runtime();
+    let attempt = Arc::new(AtomicUsize::new(0));
+    let attempt_c = Arc::clone(&attempt);
+    let failed = Arc::new(Notify::new());
+    let failed_c = Arc::clone(&failed);
+
+    let loader = ArtworkLoader::with_fetcher(rt.handle().clone(), move |url| {
+        let n = attempt_c.fetch_add(1, Ordering::SeqCst);
+        let failed = Arc::clone(&failed_c);
+        Box::pin(async move {
+            if n == 0 {
+                failed.notify_one();
+                Err("transient network error".to_owned())
+            } else {
+                Ok(ArtworkData {
+                    url,
+                    bytes: vec![7; 4],
+                    content_type: Some("image/png".to_owned()),
+                })
+            }
+        })
     });
-    let ArtworkRequest::Started(gen2) = second else {
-        panic!("expected Started for fast URL, got {second:?}");
-    };
-    assert!(!loader.is_current(gen1));
-    assert!(loader.is_current(gen2));
 
-    // Wait past the slow server delay to confirm only Video B's artwork was delivered.
-    std::thread::sleep(Duration::from_millis(350));
-    let items = delivered.lock().unwrap().clone();
-    assert_eq!(items, vec![(gen2, b"fresh-poster".to_vec())]);
+    assert_eq!(
+        loader.request("https://img.example/flaky.png", |_, _| {
+            panic!("first failing request must not invoke callback");
+        }),
+        Some(1)
+    );
+    rt.block_on(async {
+        failed.notified().await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    });
 
-    // Clearing invalidates the active generation and allows re-fetching the same URL later.
-    assert_eq!(loader.request(None, |_, _| {}), ArtworkRequest::Cleared);
-    assert!(!loader.is_current(gen2));
+    // Same URL must now be accepted and succeed on retry.
+    let (tx, rx) = std::sync::mpsc::channel();
+    assert_eq!(
+        loader.request("https://img.example/flaky.png", move |g, data| {
+            let _ = tx.send((g, data));
+        }),
+        Some(2)
+    );
+    let (g, data) = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(g, 2);
+    assert_eq!(data.bytes, vec![7; 4]);
+}
+
+#[test]
+fn fetch_response_enforces_content_length_and_streaming_size_caps() {
+    let rt = test_runtime();
+    rt.block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+
+        // Direct fetch_artwork rejects plain http://.
+        assert!(fetch_artwork(&client, "http://127.0.0.1/poster.jpg")
+            .await
+            .is_err());
+
+        // 1. Valid small response succeeds with content-type preserved.
+        let url_ok = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: image/webp\r\nContent-Length: 4\r\n\r\nWEBP",
+        )
+        .await;
+        let data = fetch_response(&client, &url_ok, 16).await.unwrap();
+        assert_eq!(data.bytes, b"WEBP");
+        assert_eq!(data.content_type.as_deref(), Some("image/webp"));
+
+        // 2. Content-Length pre-check rejects oversized header immediately.
+        let url_cl = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\nabcd").await;
+        assert!(fetch_response(&client, &url_cl, 16).await.is_err());
+
+        // 3. Streaming chunk cap rejects oversized body without Content-Length.
+        let oversized_body = "x".repeat(64);
+        let raw_chunked = format!(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n",
+            oversized_body.len(),
+            oversized_body
+        );
+        let url_stream = serve_once(&raw_chunked).await;
+        assert!(fetch_response(&client, &url_stream, 16).await.is_err());
+    });
+}
+
+async fn serve_once(response: &str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let payload = response.as_bytes().to_vec();
+    tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream.write_all(&payload).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    format!("http://{addr}/poster.jpg")
 }

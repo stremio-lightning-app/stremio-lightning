@@ -1,13 +1,15 @@
 //! Low-level WinRT `SystemMediaTransportControls` session wrapper for Windows.
 //!
 //! Owns the WinRT `SystemMediaTransportControls` COM handle, event registration tokens,
-//! `DisplayUpdater` / timeline mutations, in-memory thumbnail stream creation, and optional
-//! fallback top-level `HWND`.
+//! `DisplayUpdater` / timeline mutations, and in-memory thumbnail stream creation bound to the
+//! main application `HWND`.
 
 use std::ffi::c_void;
+use std::num::NonZeroIsize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use windows::core::{w, Ref, HSTRING};
+use windows::core::{Ref, HSTRING};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Media::{
     MediaPlaybackStatus, MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs,
@@ -19,44 +21,53 @@ use windows::Storage::Streams::{
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
-};
 
 use super::smtc_map::{
-    clamp_playback_rate, map_button_code, map_display_fields, map_timeline, ticks_to_secs,
+    clamp_playback_rate, map_button_code, map_display_fields, map_timeline, normalized_seek_step,
+    ticks_to_secs,
 };
-use super::{CommandHandler, MediaCapabilities, MediaCommand, MediaMetadata, PlaybackStatus, TimelineState};
+use super::{
+    CommandHandler, MediaCapabilities, MediaCommand, MediaMetadata, PlaybackStatus, TimelineState,
+    DEFAULT_SEEK_STEP_SECS,
+};
 
 pub(super) struct SmtcSession {
     controls: SystemMediaTransportControls,
     button_token: i64,
     seek_token: i64,
-    pub(super) hwnd: isize,
-    pub(super) owns_hwnd: bool,
+    seek_step_bits: Arc<AtomicU64>,
+    pub(super) hwnd: NonZeroIsize,
 }
 
 impl SmtcSession {
     pub(super) fn open(
-        hwnd: isize,
-        owns_hwnd: bool,
+        hwnd: NonZeroIsize,
         on_command: &CommandHandler,
     ) -> windows::core::Result<Self> {
         let interop: ISystemMediaTransportControlsInterop = windows::core::factory::<
             SystemMediaTransportControls,
             ISystemMediaTransportControlsInterop,
         >()?;
-        let win_hwnd = HWND(hwnd as *mut c_void);
-        // SAFETY: `win_hwnd` is a live top-level Win32 window handle and WinRT is initialized.
+        let win_hwnd = HWND(hwnd.get() as *mut c_void);
+        // SAFETY: `win_hwnd` is the live top-level main window handle and WinRT is initialized.
         let controls: SystemMediaTransportControls = unsafe { interop.GetForWindow(win_hwnd)? };
 
+        // Keep SMTC disabled on startup until a Video actually activates (#149 US #5).
+        let _ = controls.SetIsEnabled(false);
+        let _ = controls.SetIsPlayEnabled(true);
+        let _ = controls.SetIsPauseEnabled(true);
+        let _ = controls.SetIsStopEnabled(true);
+
+        let seek_step_bits = Arc::new(AtomicU64::new(DEFAULT_SEEK_STEP_SECS.to_bits()));
         let btn_handler = Arc::clone(on_command);
+        let btn_step = Arc::clone(&seek_step_bits);
         let button_token = controls.ButtonPressed(&TypedEventHandler::new(
             move |_sender: Ref<SystemMediaTransportControls>,
                   args: Ref<SystemMediaTransportControlsButtonPressedEventArgs>| {
                 if let Some(args) = args.as_ref() {
                     if let Ok(button) = args.Button() {
-                        if let Some(cmd) = map_button_code(button.0) {
+                        let step = f64::from_bits(btn_step.load(Ordering::Relaxed));
+                        if let Some(cmd) = map_button_code(button.0, step) {
                             btn_handler(cmd);
                         }
                     }
@@ -66,7 +77,7 @@ impl SmtcSession {
         ))?;
 
         let seek_handler = Arc::clone(on_command);
-        let seek_token = controls.PlaybackPositionChangeRequested(&TypedEventHandler::new(
+        let seek_token = match controls.PlaybackPositionChangeRequested(&TypedEventHandler::new(
             move |_sender: Ref<SystemMediaTransportControls>,
                   args: Ref<PlaybackPositionChangeRequestedEventArgs>| {
                 if let Some(args) = args.as_ref() {
@@ -76,22 +87,25 @@ impl SmtcSession {
                 }
                 Ok(())
             },
-        ))?;
+        )) {
+            Ok(token) => token,
+            Err(err) => {
+                let _ = controls.RemoveButtonPressed(button_token);
+                return Err(err);
+            }
+        };
 
         Ok(Self {
             controls,
             button_token,
             seek_token,
+            seek_step_bits,
             hwnd,
-            owns_hwnd,
         })
     }
 
     pub(super) fn apply_metadata(&self, metadata: &MediaMetadata, clear_thumbnail: bool) {
         let _ = self.controls.SetIsEnabled(true);
-        let _ = self.controls.SetIsPlayEnabled(true);
-        let _ = self.controls.SetIsPauseEnabled(true);
-        let _ = self.controls.SetIsStopEnabled(true);
 
         let Ok(updater) = self.controls.DisplayUpdater() else {
             return;
@@ -119,11 +133,14 @@ impl SmtcSession {
     }
 
     pub(super) fn apply_capabilities(&self, capabilities: MediaCapabilities) {
-        let _ = self.controls.SetIsPlayEnabled(true);
-        let _ = self.controls.SetIsPauseEnabled(true);
-        let _ = self.controls.SetIsStopEnabled(true);
+        let step = normalized_seek_step(capabilities.seek_step_secs);
+        self.seek_step_bits.store(step.to_bits(), Ordering::Relaxed);
         let _ = self.controls.SetIsNextEnabled(capabilities.can_go_next);
-        let _ = self.controls.SetIsPreviousEnabled(capabilities.can_go_previous);
+        let _ = self
+            .controls
+            .SetIsPreviousEnabled(capabilities.can_go_previous);
+        let _ = self.controls.SetIsFastForwardEnabled(capabilities.can_seek);
+        let _ = self.controls.SetIsRewindEnabled(capabilities.can_seek);
     }
 
     pub(super) fn apply_playback(
@@ -139,21 +156,35 @@ impl SmtcSession {
             PlaybackStatus::Stopped => MediaPlaybackStatus::Stopped,
         };
         let _ = self.controls.SetPlaybackStatus(smtc_status);
-        let _ = self.controls.SetPlaybackRate(clamp_playback_rate(timeline.rate));
+        let _ = self
+            .controls
+            .SetPlaybackRate(clamp_playback_rate(timeline.rate));
 
         if let Ok(props) = SystemMediaTransportControlsTimelineProperties::new() {
             let mapped = map_timeline(timeline, can_seek);
-            let _ = props.SetStartTime(TimeSpan { Duration: mapped.start_ticks });
-            let _ = props.SetEndTime(TimeSpan { Duration: mapped.end_ticks });
-            let _ = props.SetPosition(TimeSpan { Duration: mapped.position_ticks });
-            let _ = props.SetMinSeekTime(TimeSpan { Duration: mapped.min_seek_ticks });
-            let _ = props.SetMaxSeekTime(TimeSpan { Duration: mapped.max_seek_ticks });
+            let _ = props.SetStartTime(TimeSpan {
+                Duration: mapped.start_ticks,
+            });
+            let _ = props.SetEndTime(TimeSpan {
+                Duration: mapped.end_ticks,
+            });
+            let _ = props.SetPosition(TimeSpan {
+                Duration: mapped.position_ticks,
+            });
+            let _ = props.SetMinSeekTime(TimeSpan {
+                Duration: mapped.min_seek_ticks,
+            });
+            let _ = props.SetMaxSeekTime(TimeSpan {
+                Duration: mapped.max_seek_ticks,
+            });
             let _ = self.controls.UpdateTimelineProperties(&props);
         }
     }
 
     pub(super) fn clear(&self) {
-        let _ = self.controls.SetPlaybackStatus(MediaPlaybackStatus::Stopped);
+        let _ = self
+            .controls
+            .SetPlaybackStatus(MediaPlaybackStatus::Stopped);
         let _ = self.controls.SetIsEnabled(false);
         if let Ok(updater) = self.controls.DisplayUpdater() {
             let _ = updater.ClearAll();
@@ -166,40 +197,9 @@ impl Drop for SmtcSession {
     fn drop(&mut self) {
         self.clear();
         let _ = self.controls.RemoveButtonPressed(self.button_token);
-        let _ = self.controls.RemovePlaybackPositionChangeRequested(self.seek_token);
-        if self.owns_hwnd && self.hwnd != 0 {
-            // SAFETY: `self.hwnd` was created by `create_fallback_hwnd` and is owned by us.
-            let _ = unsafe { DestroyWindow(HWND(self.hwnd as *mut c_void)) };
-        }
-    }
-}
-
-pub(super) fn create_fallback_hwnd() -> Option<isize> {
-    // SAFETY: Built-in `"STATIC"` class; omitting `WS_VISIBLE` keeps the window hidden.
-    unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            w!("STATIC"),
-            w!("stremio-lightning-smtc"),
-            WS_OVERLAPPEDWINDOW,
-            0,
-            0,
-            0,
-            0,
-            None,
-            None,
-            None,
-            None,
-        )
-    }
-    .ok()
-    .map(|hwnd| hwnd.0 as isize)
-}
-
-pub(super) fn destroy_hwnd(raw_hwnd: isize) {
-    if raw_hwnd != 0 {
-        // SAFETY: Caller owns this fallback `HWND` created by `create_fallback_hwnd`.
-        let _ = unsafe { DestroyWindow(HWND(raw_hwnd as *mut c_void)) };
+        let _ = self
+            .controls
+            .RemovePlaybackPositionChangeRequested(self.seek_token);
     }
 }
 

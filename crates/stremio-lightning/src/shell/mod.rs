@@ -103,15 +103,12 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
     let media_controls = {
         let weak = window.as_weak();
         let id_slot = media_shell_id.clone();
-        Arc::new(MediaControlsService::spawn_with_runtime(
-            Some(tokio.clone()),
-            move |cmd| {
-                let id = id_slot.load(Ordering::Acquire);
-                if id != 0 {
-                    let _ = weak.upgrade_in_event_loop(move |_| dispatch_media_command(id, cmd));
-                }
-            },
-        ))
+        Arc::new(MediaControlsService::spawn(tokio.clone(), move |cmd| {
+            let id = id_slot.load(Ordering::Acquire);
+            if id != 0 {
+                let _ = weak.upgrade_in_event_loop(move |_| dispatch_media_command(id, cmd));
+            }
+        }))
     };
     let gamepad = gamepad::spawn(window, app.clone(), focused.clone(), tokio.clone());
     let wiring = Rc::new(wiring::Wiring::new(
