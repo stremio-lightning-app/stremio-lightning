@@ -7,6 +7,10 @@
 
 pub(crate) mod artwork;
 mod format;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+mod macos_state;
 mod state;
 
 use std::sync::mpsc::{self, Sender};
@@ -120,7 +124,7 @@ pub trait MediaControlsBackend: Send + 'static {
     fn clear(&mut self);
 }
 
-/// No-op backend default used until native OS adapters (#151/#152/#153) are wired in.
+/// No-op backend fallback used on platforms without an active native OS adapter.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoopBackend;
 
@@ -149,7 +153,7 @@ pub struct MediaControlsService {
 }
 
 impl MediaControlsService {
-    /// Spawns the Media Session service with the platform's native backend (currently [`NoopBackend`]).
+    /// Spawns the Media Session service with the platform's native backend.
     pub fn spawn(
         handle: tokio::runtime::Handle,
         on_command: impl Fn(MediaCommand) + Send + Sync + 'static,
@@ -201,6 +205,15 @@ impl Drop for MediaControlsService {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn create_platform_backend(
+    handle: tokio::runtime::Handle,
+    on_command: CommandHandler,
+) -> macos::MacOsBackend {
+    macos::MacOsBackend::new(handle, on_command)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn create_platform_backend(
     _handle: tokio::runtime::Handle,
     _on_command: CommandHandler,
@@ -226,5 +239,7 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControls
     }
 }
 
+#[cfg(test)]
+mod macos_tests;
 #[cfg(test)]
 mod tests;
