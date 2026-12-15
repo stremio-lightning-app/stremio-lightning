@@ -5,8 +5,14 @@
 //! Native OS adapters (Linux MPRIS, Windows SMTC, macOS Now Playing) plug into
 //! [`MediaControlsBackend`].
 
+mod artwork;
 mod format;
+mod smtc_map;
 mod state;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+mod windows_session;
 
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
@@ -19,6 +25,10 @@ use state::SessionState;
 
 /// Thread-safe callback invoked by OS backends when an inbound hardware/desktop command arrives.
 pub type CommandHandler = Arc<dyn Fn(MediaCommand) + Send + Sync>;
+
+/// Callback invoked by async artwork loaders to deliver fetched image bytes to the worker thread.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) type ArtworkSink = Arc<dyn Fn(u64, Vec<u8>) + Send + Sync>;
 
 /// Metadata published to the OS Media Session surface.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -95,14 +105,16 @@ pub struct MediaSessionInput {
 
 /// OS boundary seam implemented by per-platform adapters (MPRIS, SMTC, Now Playing) and test spies.
 pub trait MediaControlsBackend: Send + 'static {
+    fn attach_window(&mut self, _raw_hwnd: isize) {}
     fn set_metadata(&mut self, metadata: &MediaMetadata);
     fn set_playback(&mut self, status: PlaybackStatus, timeline: TimelineState);
     fn set_capabilities(&mut self, capabilities: MediaCapabilities);
     fn set_volume(&mut self, volume: f64);
+    fn apply_artwork(&mut self, _generation: u64, _bytes: Vec<u8>) {}
     fn clear(&mut self);
 }
 
-/// No-op backend default used until native OS adapters (#151/#152/#153) are wired in.
+/// No-op backend default used on platforms without a wired native OS adapter yet.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoopBackend;
 
@@ -115,9 +127,14 @@ impl MediaControlsBackend for NoopBackend {
 }
 
 enum WorkerMsg {
+    AttachWindow(isize),
     Update {
         input: MediaSessionInput,
         at: Instant,
+    },
+    ArtworkReady {
+        generation: u64,
+        bytes: Vec<u8>,
     },
     Clear,
     #[cfg(test)]
@@ -131,11 +148,27 @@ pub struct MediaControlsService {
 }
 
 impl MediaControlsService {
-    /// Spawns the Media Session service with the platform's native backend (currently [`NoopBackend`]).
+    /// Spawns the Media Session service with the platform's native backend.
     pub fn spawn(on_command: impl Fn(MediaCommand) + Send + Sync + 'static) -> Self {
+        Self::spawn_with_runtime(tokio::runtime::Handle::try_current().ok(), on_command)
+    }
+
+    /// Spawns the Media Session service with an explicit Tokio runtime handle for async artwork.
+    pub fn spawn_with_runtime(
+        tokio: Option<tokio::runtime::Handle>,
+        on_command: impl Fn(MediaCommand) + Send + Sync + 'static,
+    ) -> Self {
         let handler: CommandHandler = Arc::new(on_command);
-        let backend = create_platform_backend(handler);
-        Self::with_backend(backend)
+        let (tx, rx) = mpsc::channel();
+        let art_tx = tx.clone();
+        let artwork_sink: ArtworkSink = Arc::new(move |generation, bytes| {
+            let _ = art_tx.send(WorkerMsg::ArtworkReady { generation, bytes });
+        });
+        let backend = create_platform_backend(handler, tokio, artwork_sink);
+        let _ = std::thread::Builder::new()
+            .name("stremio-media-controls".into())
+            .spawn(move || worker_loop(rx, backend));
+        Self { tx }
     }
 
     /// Spawns the Media Session service backed by an explicit [`MediaControlsBackend`].
@@ -145,6 +178,11 @@ impl MediaControlsService {
             .name("stremio-media-controls".into())
             .spawn(move || worker_loop(rx, Box::new(backend)));
         Self { tx }
+    }
+
+    /// Binds a native top-level window handle (e.g. Win32 `HWND`) once the shell window exists.
+    pub fn attach_window_handle(&self, raw_hwnd: isize) {
+        let _ = self.tx.send(WorkerMsg::AttachWindow(raw_hwnd));
     }
 
     /// Submits the latest player snapshot; throttled updates are forwarded to the backend.
@@ -180,15 +218,37 @@ impl Drop for MediaControlsService {
     }
 }
 
-fn create_platform_backend(_on_command: CommandHandler) -> NoopBackend {
-    NoopBackend
+#[cfg(windows)]
+fn create_platform_backend(
+    on_command: CommandHandler,
+    tokio: Option<tokio::runtime::Handle>,
+    artwork_sink: ArtworkSink,
+) -> Box<dyn MediaControlsBackend> {
+    Box::new(windows::WindowsSmtcBackend::new(
+        on_command,
+        tokio,
+        artwork_sink,
+    ))
+}
+
+#[cfg(not(windows))]
+fn create_platform_backend(
+    _on_command: CommandHandler,
+    _tokio: Option<tokio::runtime::Handle>,
+    _artwork_sink: ArtworkSink,
+) -> Box<dyn MediaControlsBackend> {
+    Box::new(NoopBackend)
 }
 
 fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControlsBackend>) {
     let mut state = SessionState::default();
     while let Ok(msg) = rx.recv() {
         match msg {
+            WorkerMsg::AttachWindow(hwnd) => backend.attach_window(hwnd),
             WorkerMsg::Update { input, at } => state.apply(&input, at, backend.as_mut()),
+            WorkerMsg::ArtworkReady { generation, bytes } => {
+                backend.apply_artwork(generation, bytes);
+            }
             WorkerMsg::Clear => state.clear(backend.as_mut()),
             #[cfg(test)]
             WorkerMsg::Flush(done) => {
@@ -202,5 +262,7 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControls
     }
 }
 
+#[cfg(test)]
+mod artwork_tests;
 #[cfg(test)]
 mod tests;

@@ -136,19 +136,28 @@ pub(crate) fn configure_windows_backend() {
 #[cfg(not(windows))]
 pub(crate) fn configure_windows_backend() {}
 
+/// Extracts the raw Win32 `HWND` (`isize`) from a `winit` window handle.
+#[cfg(windows)]
+pub(crate) fn window_hwnd(window: &Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let handle = window.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
+        _ => None,
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn apply_dark_title_bar(window: &Window) {
     use windows::Win32::Foundation::HWND;
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     if window.theme() != Some(winit::window::Theme::Dark) {
         window.set_theme(Some(winit::window::Theme::Dark));
     }
-    if let Ok(handle) = window.window_handle() {
-        if let RawWindowHandle::Win32(win32) = handle.as_raw() {
-            let hwnd = HWND(win32.hwnd.get() as *mut core::ffi::c_void);
-            let _ = set_dark_title_bar_hwnd(hwnd);
-        }
+    if let Some(raw_hwnd) = window_hwnd(window) {
+        let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
+        let _ = set_dark_title_bar_hwnd(hwnd);
     }
 }
 

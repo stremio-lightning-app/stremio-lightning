@@ -103,12 +103,15 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
     let media_controls = {
         let weak = window.as_weak();
         let id_slot = media_shell_id.clone();
-        Arc::new(MediaControlsService::spawn(move |cmd| {
-            let id = id_slot.load(Ordering::Acquire);
-            if id != 0 {
-                let _ = weak.upgrade_in_event_loop(move |_| dispatch_media_command(id, cmd));
-            }
-        }))
+        Arc::new(MediaControlsService::spawn_with_runtime(
+            Some(tokio.clone()),
+            move |cmd| {
+                let id = id_slot.load(Ordering::Acquire);
+                if id != 0 {
+                    let _ = weak.upgrade_in_event_loop(move |_| dispatch_media_command(id, cmd));
+                }
+            },
+        ))
     };
     let gamepad = gamepad::spawn(window, app.clone(), focused.clone(), tokio.clone());
     let wiring = Rc::new(wiring::Wiring::new(
@@ -117,7 +120,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         video.clone(),
         server.clone(),
         tokio,
-        media_controls,
+        media_controls.clone(),
         gamepad,
         pip.clone(),
         focus_playback.clone(),
@@ -189,6 +192,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
             app.clone(),
             pip.clone(),
             focused,
+            media_controls,
             move |focused, was_focused| {
                 let effects = focus_ctrl.on_focus_change(focus_playback::FocusContext {
                     focused,

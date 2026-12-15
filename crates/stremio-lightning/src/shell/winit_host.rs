@@ -14,6 +14,7 @@ use winit::keyboard::ModifiersState;
 use winit::window::{Icon, Window};
 
 use crate::app::App;
+use crate::plumbing::media_controls::MediaControlsService;
 use crate::shell::pip::PipController;
 use crate::MainWindow;
 
@@ -29,6 +30,7 @@ pub(crate) fn install(
     app: Arc<App>,
     pip: PipController,
     focused_flag: Arc<AtomicBool>,
+    media_controls: Arc<MediaControlsService>,
     on_focus_change: impl Fn(bool, bool) + 'static,
     on_minimize: impl Fn() + 'static,
 ) -> ScrollBounds {
@@ -61,9 +63,17 @@ pub(crate) fn install(
         .on_winit_window_event(move |slint_window, event| {
             if !icon_installed.get()
                 && slint_window
-                    .with_winit_window(|winit_window: &Window| match icon() {
-                        Ok(icon) => winit_window.set_window_icon(Some(icon)),
-                        Err(error) => eprintln!("[window] {error}"),
+                    .with_winit_window(|winit_window: &Window| {
+                        match icon() {
+                            Ok(icon) => winit_window.set_window_icon(Some(icon)),
+                            Err(error) => eprintln!("[window] {error}"),
+                        }
+                        #[cfg(windows)]
+                        if let Some(hwnd) = super::windows_frame::window_hwnd(winit_window) {
+                            media_controls.attach_window_handle(hwnd);
+                        }
+                        #[cfg(not(windows))]
+                        let _ = &media_controls;
                     })
                     .is_some()
             {
