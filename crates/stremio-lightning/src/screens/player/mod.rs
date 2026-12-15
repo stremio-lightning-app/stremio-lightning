@@ -2,15 +2,17 @@
 //! pure subtitle selection (`subtitles`), and stream opening/control (`actions`).
 
 mod actions;
+mod media_session;
 mod open;
 pub(crate) mod skip;
 mod subtitles;
 
 pub use crate::screens::videos::Episode;
 pub(crate) use actions::{
-    ended, load_video, next, paused_changed, previous, scale_changed, seek, time_changed, unload,
-    video_params_changed,
+    ended, load_video, next, paused_changed, previous, resolve_previous_action, scale_changed,
+    seek, time_changed, unload, video_params_changed, PreviousAction,
 };
+pub(crate) use media_session::{is_seekable, session_input as media_session_input};
 pub(crate) use open::{
     open, open_for, open_video, record_external_opened, should_open, OpenResult, VideoOpen,
 };

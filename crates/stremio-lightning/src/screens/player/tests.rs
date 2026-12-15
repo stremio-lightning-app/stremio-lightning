@@ -112,3 +112,58 @@ fn resume_at_seconds_converts_millis_and_guards_bounds() {
         15.0
     );
 }
+
+#[test]
+fn resolve_previous_action_handles_threshold_films_and_unseekable_streams() {
+    // Beyond 5s: restart when seekable regardless of Previous Video availability.
+    assert_eq!(
+        resolve_previous_action(5.1, true, true),
+        PreviousAction::Restart
+    );
+    assert_eq!(
+        resolve_previous_action(120.0, false, true),
+        PreviousAction::Restart
+    );
+
+    // At or within 5s: load Previous Video when available.
+    assert_eq!(
+        resolve_previous_action(5.0, true, true),
+        PreviousAction::LoadPrevious
+    );
+    assert_eq!(
+        resolve_previous_action(0.0, true, true),
+        PreviousAction::LoadPrevious
+    );
+
+    // Within <=5s on films / S1E1 (no Previous Video): restart at 0:00 when seekable.
+    assert_eq!(
+        resolve_previous_action(3.0, false, true),
+        PreviousAction::Restart
+    );
+    assert_eq!(
+        resolve_previous_action(0.0, false, true),
+        PreviousAction::Restart
+    );
+
+    // Unseekable streams (e.g. live) fall back cleanly.
+    assert_eq!(
+        resolve_previous_action(30.0, true, false),
+        PreviousAction::LoadPrevious
+    );
+    assert_eq!(
+        resolve_previous_action(30.0, false, false),
+        PreviousAction::None
+    );
+    assert_eq!(
+        resolve_previous_action(2.0, false, false),
+        PreviousAction::None
+    );
+}
+
+#[test]
+fn seek_step_secs_converts_millis_with_default_fallback() {
+    assert_eq!(media_session::seek_step_secs(0), 10.0);
+    assert_eq!(media_session::seek_step_secs(10_000), 10.0);
+    assert_eq!(media_session::seek_step_secs(15_000), 15.0);
+    assert_eq!(media_session::seek_step_secs(5_500), 5.5);
+}
