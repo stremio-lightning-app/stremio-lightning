@@ -7,6 +7,7 @@ use std::time::Instant;
 use slint::ComponentHandle;
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::screens::settings::{profile_pin, profiles};
 use crate::shell::view::profile_svg::resolve_avatar;
 use crate::{MainWindow, ProfilesUi};
@@ -67,10 +68,9 @@ pub(super) fn optional_draft_pin_hash(
 
 impl Wiring {
     pub(super) fn refresh_settings_now(&self) {
-        self.app.settings().refresh();
         if let Some(window) = self.window.upgrade() {
             let mask = crate::shell::view::apply_dirty(&window, &self.app);
-            if mask.contains(crate::app::ScreenMask::SETTINGS) {
+            if mask.contains(ScreenMask::SETTINGS) {
                 self.sync_live_settings();
             }
         }
@@ -85,22 +85,20 @@ impl Wiring {
                 return false;
             }
         };
-        let res = {
-            let mut extras = self.app.local_extras();
-            let r = profile_pin::set_profile_pin(
-                &mut extras.profiles,
-                &acct,
-                &def_name,
-                &id,
-                &pin,
-                &confirm,
-                salt,
-            );
-            if r.is_ok() {
-                extras.save(self.app.data_dir());
-            }
-            r
-        };
+        let res = self
+            .app
+            .local_settings()
+            .try_update(ScreenMask::SETTINGS, |extras| {
+                profile_pin::set_profile_pin(
+                    &mut extras.profiles,
+                    &acct,
+                    &def_name,
+                    &id,
+                    &pin,
+                    &confirm,
+                    salt,
+                )
+            });
         let Some(window) = self.window.upgrade() else {
             return res.is_ok();
         };
@@ -127,15 +125,15 @@ impl Wiring {
 
     pub(super) fn remove_pin(&self, id: String) {
         let (acct, def_name) = self.profile_scope();
-        {
-            let mut extras = self.app.local_extras();
-            if let Err(msg) =
+        if let Err(msg) = self
+            .app
+            .local_settings()
+            .try_update(ScreenMask::SETTINGS, |extras| {
                 profile_pin::remove_profile_pin(&mut extras.profiles, &acct, &def_name, &id)
-            {
-                self.say(msg);
-                return;
-            }
-            extras.save(self.app.data_dir());
+            })
+        {
+            self.say(msg);
+            return;
         }
         forget_unlock(&acct, &id);
         if let Some(window) = self.window.upgrade() {
@@ -155,21 +153,26 @@ impl Wiring {
             return;
         };
         let (acct, def_name) = self.profile_scope();
-        {
-            let mut extras = self.app.local_extras();
-            profile_pin::set_lock_timeout(&mut extras.profiles, &acct, &def_name, timeout_ms);
-            extras.save(self.app.data_dir());
-        }
+        self.app
+            .local_settings()
+            .update(ScreenMask::SETTINGS, |extras| {
+                profile_pin::set_lock_timeout(&mut extras.profiles, &acct, &def_name, timeout_ms);
+            });
         self.refresh_settings_now();
     }
 
     pub(super) fn toggle_ask_pin_on_startup(&self, enabled: bool) {
         let (acct, def_name) = self.profile_scope();
-        {
-            let mut extras = self.app.local_extras();
-            profile_pin::set_ask_pin_on_startup(&mut extras.profiles, &acct, &def_name, enabled);
-            extras.save(self.app.data_dir());
-        }
+        self.app
+            .local_settings()
+            .update(ScreenMask::SETTINGS, |extras| {
+                profile_pin::set_ask_pin_on_startup(
+                    &mut extras.profiles,
+                    &acct,
+                    &def_name,
+                    enabled,
+                );
+            });
         self.refresh_settings_now();
     }
 
@@ -223,14 +226,14 @@ impl Wiring {
         let ui = window.global::<ProfilesUi>();
         let target_id = ui.get_pin_modal_target_id().to_string();
         let was_blocking = ui.get_pin_modal_blocking();
-        let (acct, def_name) = self.profile_scope();
+        let (acct, _) = self.profile_scope();
         let verified = {
-            let mut extras = self.app.local_extras();
-            let account = profiles::ensure_account(&mut extras.profiles, &acct, &def_name);
-            account
+            let extras = self.app.local_settings().read();
+            extras
                 .profiles
-                .iter()
-                .find(|p| p.id == target_id)
+                .accounts
+                .get(&acct)
+                .and_then(|a| a.profiles.iter().find(|p| p.id == target_id))
                 .and_then(|p| p.pin_hash.as_deref())
                 .is_some_and(|stored| profile_pin::verify_pin(&entered, stored))
         };

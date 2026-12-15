@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use slint::ComponentHandle;
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::plumbing::local_settings::new_uuid;
 use crate::plumbing::profile_store::LocalProfileAvatar;
 use crate::plumbing::{file_dialog, profile_avatars as avatar_io};
@@ -33,23 +34,22 @@ impl Wiring {
         }
         let target_id = ui.get_selected_id().to_string();
         let (acct, def_name) = self.profile_scope();
-        let replaced = {
-            let mut extras = self.app.local_extras();
-            match profile_avatars::set_profile_avatar(
-                &mut extras.profiles,
-                &acct,
-                &def_name,
-                &target_id,
-                avatar.clone(),
-            ) {
-                Ok(old) => {
-                    extras.save(self.app.data_dir());
-                    old
-                }
-                Err(msg) => {
-                    self.say(msg);
-                    return;
-                }
+        let replaced = match self
+            .app
+            .local_settings()
+            .try_update(ScreenMask::SETTINGS, |extras| {
+                profile_avatars::set_profile_avatar(
+                    &mut extras.profiles,
+                    &acct,
+                    &def_name,
+                    &target_id,
+                    avatar.clone(),
+                )
+            }) {
+            Ok(old) => old,
+            Err(msg) => {
+                self.say(msg);
+                return;
             }
         };
         if let Some(file) = replaced {

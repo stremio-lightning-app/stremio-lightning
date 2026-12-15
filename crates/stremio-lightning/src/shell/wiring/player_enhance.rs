@@ -3,13 +3,14 @@
 use slint::ComponentHandle;
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::plumbing::{logs, video_enhancer};
 use crate::{MainWindow, PlayerUi};
 
 impl Wiring {
     pub(crate) fn apply_video_enhancer(&self, clear_when_off: bool) {
         let (enabled, settings) = {
-            let extras = self.app.local_extras();
+            let extras = self.app.local_settings().read();
             (extras.video_enhancer, extras.video_enhancer_settings)
         };
         match video_enhancer::resolve_mpv_shaders(
@@ -44,11 +45,11 @@ impl Wiring {
 
     fn set_enhance_preset(&self, id: &str) {
         let preset = video_enhancer::EnhancePreset::from_id(id);
-        {
-            let mut extras = self.app.local_extras();
-            extras.video_enhancer_settings.preset = preset;
-            extras.save(self.app.data_dir());
-        }
+        self.app
+            .local_settings()
+            .update(ScreenMask::EMPTY, |extras| {
+                extras.video_enhancer_settings.preset = preset;
+            });
         self.apply_video_enhancer(true);
     }
 }

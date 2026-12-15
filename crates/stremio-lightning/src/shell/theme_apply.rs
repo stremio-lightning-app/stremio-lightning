@@ -5,7 +5,6 @@ use std::path::Path;
 
 use slint::{Color, ComponentHandle};
 
-use crate::plumbing::local_settings::LocalExtras;
 use crate::plumbing::logs::{Level, Logs, Source};
 use crate::plumbing::theme::{self, Rgba, Style, ThemeWarning};
 use crate::{ClassStyle, ClassStyles, MainWindow, Theme as SlintTheme};
@@ -137,15 +136,15 @@ fn to_slint(style: Style) -> ClassStyle {
     }
 }
 
-/// Resolves enabled themes from `settings.json`, applies them to `window`, and records any
-/// unreadable-file errors or unsupported-CSS warnings into `logs`.
+/// Resolves `enabled_themes`, applies them to `window`, and records any unreadable-file
+/// errors or unsupported-CSS warnings into `logs`.
 pub(crate) fn apply_and_record(
     window: &MainWindow,
     data_dir: &Path,
+    enabled_themes: &[String],
     logs: &Logs,
 ) -> Vec<ThemeWarning> {
-    let enabled = LocalExtras::load(data_dir).enabled_themes;
-    let resolved = theme::resolve_files(data_dir, &enabled);
+    let resolved = theme::resolve_files(data_dir, enabled_themes);
     window.global::<SlintTheme>().set_amoled(resolved.amoled);
     let globals = window.global::<ClassStyles>();
     for (set_element, style) in SETTERS.iter().zip(resolved.styles) {

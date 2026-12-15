@@ -94,7 +94,12 @@ pub(crate) fn dispatch_dropped_file(id: u64, window: &MainWindow, path: std::pat
 /// Attaches the desktop window, winit host, themes, video host, stream server, and callbacks to
 /// `app`, wiring `AppNotice` push notifications so zero polling timers are needed.
 pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::Handle) -> u64 {
-    theme_apply::apply_and_record(window, app.data_dir(), app.logs());
+    theme_apply::apply_and_record(
+        window,
+        app.data_dir(),
+        &app.local_settings().read().enabled_themes,
+        app.logs(),
+    );
     let video = video_host::VideoPlayer::install(window, app.logs().clone());
     let server = Arc::new(Supervisor::new(
         &crate::plumbing::stream_server::bundle_dir(),
@@ -202,7 +207,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
                     was_focused,
                     playing: win_focus.upgrade().is_some_and(|w| w.get_playing()),
                     pip_active: pip_focus.is_active(),
-                    pause_on_lost_focus: app_focus.local_extras().pause_on_lost_focus,
+                    pause_on_lost_focus: app_focus.local_settings().read().pause_on_lost_focus,
                     video_paused: video_focus.is_paused(),
                 });
                 if effects.sync_account {

@@ -46,7 +46,7 @@ impl Wiring {
             return;
         };
         let length = duration.round() as u64;
-        let skip_wanted = self.app.local_extras().skip_intros;
+        let skip_wanted = self.app.local_settings().read().skip_intros;
         let generation = self.skip.lock().unwrap().generation;
         let (playback, skip, weak, logs_h, client) = (
             self.playback.clone(),
@@ -123,7 +123,7 @@ impl Wiring {
             return;
         };
         let (provider, submitter, skip_wanted) = {
-            let extras = self.app.local_extras();
+            let extras = self.app.local_settings().read();
             (
                 provider_name(&extras),
                 mods::builtin::submitter(&extras),

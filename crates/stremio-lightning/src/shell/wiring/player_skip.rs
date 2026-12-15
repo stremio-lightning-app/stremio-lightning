@@ -36,7 +36,7 @@ impl Wiring {
         time: f64,
         duration: f64,
     ) {
-        let skip_wanted = self.app.local_extras().skip_intros;
+        let skip_wanted = self.app.local_settings().read().skip_intros;
         let rates_wanted = skip_wanted || *self.skip_submit.lock().unwrap();
         let target = self.skip_target();
         if !rates_wanted {

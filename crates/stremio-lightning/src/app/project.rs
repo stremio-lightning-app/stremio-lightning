@@ -22,9 +22,9 @@ impl AppStore {
             return ScreenMask::EMPTY;
         };
         let library_blank = model.ctx.library.items.is_empty() && model.ctx.profile.auth.is_some();
+        let extras = self.read_local_extras();
 
         let board = mask.contains(ScreenMask::BOARD).then(|| {
-            let extras = self.local_extras.lock().unwrap().clone();
             let (status, rows, spotlight, spotlight_loading) =
                 board::data_with_extras(&model, &extras);
             Arc::new(BoardData {
@@ -34,10 +34,9 @@ impl AppStore {
                 spotlight_loading,
             })
         });
-        let discover = mask.contains(ScreenMask::DISCOVER).then(|| {
-            let extras = self.local_extras.lock().unwrap().clone();
-            Arc::new(discover::data_with_extras(&model, &extras))
-        });
+        let discover = mask
+            .contains(ScreenMask::DISCOVER)
+            .then(|| Arc::new(discover::data_with_extras(&model, &extras)));
         let library = mask
             .contains(ScreenMask::LIBRARY)
             .then(|| Arc::new(library::data(&model)));
@@ -48,7 +47,6 @@ impl AppStore {
             .contains(ScreenMask::CALENDAR)
             .then(|| Arc::new(calendar::data(&model)));
         let details_data = mask.contains(ScreenMask::DETAILS).then(|| {
-            let extras = self.local_extras.lock().unwrap().clone();
             Arc::new(details::data_with_extras(
                 &model,
                 &extras,
@@ -58,14 +56,12 @@ impl AppStore {
                 &self.details_video_query.lock().unwrap(),
             ))
         });
-        let settings_data = mask.contains(ScreenMask::SETTINGS).then(|| {
-            let extras = self.local_extras.lock().unwrap().clone();
-            Arc::new(settings::data(&model, &extras))
-        });
-        let search_data = mask.contains(ScreenMask::SEARCH).then(|| {
-            let extras = self.local_extras.lock().unwrap().clone();
-            Arc::new(search::data_with_extras(&model, &extras))
-        });
+        let settings_data = mask
+            .contains(ScreenMask::SETTINGS)
+            .then(|| Arc::new(settings::data(&model, &extras)));
+        let search_data = mask
+            .contains(ScreenMask::SEARCH)
+            .then(|| Arc::new(search::data_with_extras(&model, &extras)));
         let search_popup_data = mask.contains(ScreenMask::SEARCH_POPUP).then(|| {
             let input = self.search_input.lock().unwrap().clone();
             Arc::new(search::popup_data(&model, &input))
@@ -143,7 +139,7 @@ impl AppStore {
     }
 
     pub(crate) fn build_mods_data(&self) -> mods::Data {
-        let extras = self.local_extras.lock().unwrap().clone();
+        let extras = self.read_local_extras();
         let page = mods::Page::from_id(&self.mods_page.lock().unwrap());
         let pick = self.mods_plugin.lock().unwrap().clone();
         let edits = self.mods_edits.lock().unwrap().clone();

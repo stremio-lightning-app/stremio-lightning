@@ -3,6 +3,7 @@
 use stremio_core::types::profile::GDPRConsent;
 
 use super::Wiring;
+use crate::app::ScreenMask;
 use crate::plumbing::{links, logs, stream_server};
 use crate::screens::{auth, settings};
 use slint::ComponentHandle;
@@ -54,10 +55,9 @@ impl Wiring {
             .profile
             .settings
             .clone();
-        let mut extras = self.app.local_extras();
-        let updated = change(&current, &mut extras);
-        extras.save(self.app.data_dir());
-        updated
+        self.app
+            .local_settings()
+            .update(ScreenMask::EMPTY, |extras| change(&current, extras))
     }
 
     pub(super) fn reload_streaming_server(&self) {

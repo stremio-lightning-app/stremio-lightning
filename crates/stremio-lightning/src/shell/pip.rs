@@ -10,7 +10,7 @@ use slint::ComponentHandle;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::window::{Window, WindowLevel};
 
-use crate::app::App;
+use crate::app::{App, ScreenMask};
 use crate::plumbing::pip_settings::{is_valid_pip_size, PIP_MIN_HEIGHT, PIP_MIN_WIDTH};
 use crate::shell::pip_drag::{apply_exit_bounds, apply_pip_bounds, PipDrag, PipRestore};
 use crate::shell::{pip_linux, tray};
@@ -71,7 +71,7 @@ impl PipController {
         };
 
         let (pip_w, pip_h, pip_snapshot) = {
-            let extras = app.local_extras();
+            let extras = app.local_settings().read();
             let (w, h) = extras.pip.resolved_size();
             (w, h, extras.pip.clone())
         };
@@ -139,10 +139,15 @@ impl PipController {
         });
 
         if is_wayland {
-            let mut extras = app.local_extras();
-            if !extras.pip.wayland_hint_seen {
-                extras.pip.wayland_hint_seen = true;
-                extras.save(app.data_dir());
+            let show_hint = app.local_settings().update_if(ScreenMask::EMPTY, |extras| {
+                if extras.pip.wayland_hint_seen {
+                    (false, false)
+                } else {
+                    extras.pip.wayland_hint_seen = true;
+                    (true, true)
+                }
+            });
+            if show_hint {
                 return Some(WAYLAND_PIP_HINT.to_owned());
             }
         }
@@ -195,9 +200,9 @@ impl PipController {
         }
 
         if let Some((w, h)) = measured_size.filter(|&(w, h)| is_valid_pip_size(w, h)) {
-            let mut extras = app.local_extras();
-            extras.pip.record_geometry(w, h, measured_pos);
-            extras.save(app.data_dir());
+            app.local_settings().update(ScreenMask::EMPTY, |extras| {
+                extras.pip.record_geometry(w, h, measured_pos);
+            });
         }
 
         let restore = restore.unwrap_or(PipRestore {

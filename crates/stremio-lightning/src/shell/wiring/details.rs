@@ -3,7 +3,7 @@
 use slint::{ComponentHandle, ModelRc};
 
 use super::Wiring;
-use crate::app::ActiveScreen;
+use crate::app::{ActiveScreen, ScreenMask};
 use crate::plumbing::{clipboard, external_player, links};
 use crate::screens::{details, player};
 use crate::{DetailsUi, MainWindow, PreviewData};
@@ -173,17 +173,16 @@ impl Wiring {
     }
 
     pub(super) fn toggle_stream_wrap(&self) {
-        {
-            let mut extras = self.app.local_extras();
-            extras.wrap_streams = !extras.wrap_streams;
-            extras.save(self.app.data_dir());
-        }
-        self.app.settings().refresh();
+        self.app
+            .local_settings()
+            .update(ScreenMask::SETTINGS, |extras| {
+                extras.wrap_streams = !extras.wrap_streams;
+            });
     }
 
     pub(super) fn play_stream(&self, index: i32) {
         let index = usize::try_from(index).unwrap_or(usize::MAX);
-        let content = self.app.local_extras().content.clone();
+        let content = self.app.local_settings().read().content.clone();
         let message = match player::open(self.app.runtime(), &content, index) {
             Ok(player::OpenResult::OpenBrowser(url)) => {
                 links::open(&url);

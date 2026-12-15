@@ -28,7 +28,7 @@ pub(crate) struct AppStore {
     pub(crate) runtime: Arc<AppRuntime>,
     pub(crate) images: Images,
     pub(crate) logs: Arc<Logs>,
-    pub(crate) local_extras: Mutex<LocalExtras>,
+    pub(crate) local_extras: Mutex<Arc<LocalExtras>>,
     pub(crate) installed_themes: Mutex<Result<Vec<InstalledTheme>, String>>,
     pub(crate) snapshot: Mutex<Snapshot>,
     dirty: AtomicU16,
@@ -110,7 +110,7 @@ impl AppStore {
             runtime,
             images,
             logs: logs.clone(),
-            local_extras: Mutex::new(extras),
+            local_extras: Mutex::new(Arc::new(extras)),
             installed_themes: Mutex::new(installed_themes),
             snapshot: Mutex::new(initial),
             dirty: AtomicU16::new(ScreenMask::BOARD.bits()),
@@ -183,6 +183,10 @@ impl AppStore {
 
     pub(crate) fn snapshot(&self) -> Snapshot {
         self.snapshot.lock().unwrap().clone()
+    }
+
+    pub(crate) fn read_local_extras(&self) -> Arc<LocalExtras> {
+        Arc::clone(&self.local_extras.lock().unwrap())
     }
 
     pub(crate) fn drawn_range(&self) -> (usize, usize) {

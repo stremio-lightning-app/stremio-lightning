@@ -8,7 +8,7 @@ use stremio_core::runtime::msg::{Action, ActionLoad};
 use stremio_core::runtime::RuntimeAction;
 
 use super::Wiring;
-use crate::app::AppModelField;
+use crate::app::{AppModelField, ScreenMask};
 use crate::screens::discover;
 use crate::screens::settings::content_filter;
 use crate::shell::shortcuts;
@@ -71,7 +71,7 @@ impl Wiring {
     }
 
     pub(super) fn ensure_visible_discover_catalog(&self) {
-        let content = self.app.local_extras().content.clone();
+        let content = self.app.local_settings().read().content.clone();
         if let Some(request) = self
             .app
             .runtime()
@@ -83,18 +83,23 @@ impl Wiring {
         }
     }
 
-    fn refresh_content(&self, affects_catalogs: bool, affects_streams: bool) {
+    fn content_mask(affects_catalogs: bool, affects_streams: bool) -> ScreenMask {
+        let mut mask = ScreenMask::SETTINGS;
         if affects_catalogs {
-            self.ensure_visible_discover_catalog();
-            self.app.board().refresh();
-            self.app.discover().refresh();
-            self.app.search().refresh();
+            mask = mask
+                .union(ScreenMask::BOARD)
+                .union(ScreenMask::DISCOVER)
+                .union(ScreenMask::SEARCH);
         }
         if affects_streams {
-            self.app.details().refresh();
+            mask = mask.union(ScreenMask::DETAILS);
         }
-        self.app.settings().refresh();
+        mask
+    }
+
+    fn after_content_change(&self, affects_catalogs: bool) {
         if affects_catalogs {
+            self.ensure_visible_discover_catalog();
             self.app.viewport().request_active_images();
         }
     }
@@ -112,17 +117,15 @@ impl Wiring {
             _ => return,
         };
         let ids: Vec<String> = slice.iter().map(|i| i.id.clone()).collect();
-        let moved = {
-            let mut extras = self.app.local_extras();
+        let catalogs = tab == "board" || tab == "discover" || tab == "search";
+        let mask = Self::content_mask(catalogs, tab == "streams");
+        let moved = self.app.local_settings().update_if(mask, |extras| {
             let changed = content_filter::move_item(&mut extras.content, &tab, &ids, from, to);
-            if changed {
-                extras.save(self.app.data_dir());
-            }
-            changed
-        };
+            (changed, changed)
+        });
         if moved {
             if tab == "discover" {
-                let content = self.app.local_extras().content.clone();
+                let content = self.app.local_settings().read().content.clone();
                 if let Some(request) = self
                     .app
                     .runtime()
@@ -133,38 +136,32 @@ impl Wiring {
                     self.dispatch_discover(request);
                 }
             }
-            let catalogs = tab == "board" || tab == "discover" || tab == "search";
-            self.refresh_content(catalogs, tab == "streams");
+            self.after_content_change(catalogs);
         }
     }
 
     pub(super) fn content_toggle_item(&self, id: String, active: bool) {
-        let changed = {
-            let mut extras = self.app.local_extras();
+        let catalogs =
+            id.starts_with("board|") || id.starts_with("discover|") || id.starts_with("search|");
+        let mask = Self::content_mask(catalogs, id.starts_with("streams|"));
+        let changed = self.app.local_settings().update_if(mask, |extras| {
             let ok = content_filter::set_item_active(&mut extras.content, &id, active);
-            if ok {
-                extras.save(self.app.data_dir());
-            }
-            ok
-        };
+            (ok, ok)
+        });
         if changed {
-            let catalogs = id.starts_with("board|")
-                || id.starts_with("discover|")
-                || id.starts_with("search|");
-            self.refresh_content(catalogs, id.starts_with("streams|"));
+            self.after_content_change(catalogs);
         }
     }
 
     pub(super) fn content_rename_item(&self, id: String, title: String) {
-        {
-            let mut extras = self.app.local_extras();
-            let next = (!title.trim().is_empty()).then_some(title.as_str());
-            content_filter::set_item_title(&mut extras.content, &id, next);
-            extras.save(self.app.data_dir());
-        }
         let catalogs =
             id.starts_with("board|") || id.starts_with("discover|") || id.starts_with("search|");
-        self.refresh_content(catalogs, id.starts_with("streams|"));
+        let mask = Self::content_mask(catalogs, id.starts_with("streams|"));
+        self.app.local_settings().update(mask, |extras| {
+            let next = (!title.trim().is_empty()).then_some(title.as_str());
+            content_filter::set_item_title(&mut extras.content, &id, next);
+        });
+        self.after_content_change(catalogs);
     }
 
     pub(super) fn content_draft_clear(&self) {
@@ -224,37 +221,31 @@ impl Wiring {
             let d = cell.borrow();
             (d.include.clone(), d.exclude.clone())
         });
-        let saved = {
-            let mut extras = self.app.local_extras();
+        let mask = Self::content_mask(false, true);
+        let saved = self.app.local_settings().update_if(mask, |extras| {
             let ok = content_filter::create_preset(&mut extras.content, &name, &inc, &exc);
-            if ok {
-                extras.save(self.app.data_dir());
-            }
-            ok
-        };
+            (ok, ok)
+        });
         if saved {
             self.content_draft_clear();
-            self.refresh_content(false, true);
         }
         saved
     }
 
     pub(super) fn content_delete_preset(&self, id: String) {
-        {
-            let mut extras = self.app.local_extras();
-            content_filter::delete_preset(&mut extras.content, &id);
-            extras.save(self.app.data_dir());
-        }
-        self.refresh_content(false, true);
+        self.app
+            .local_settings()
+            .update(Self::content_mask(false, true), |extras| {
+                content_filter::delete_preset(&mut extras.content, &id);
+            });
     }
 
     pub(super) fn content_toggle_preset(&self, id: String) {
-        {
-            let mut extras = self.app.local_extras();
-            content_filter::toggle_active_preset(&mut extras.content, &id);
-            extras.save(self.app.data_dir());
-        }
-        self.refresh_content(false, true);
+        self.app
+            .local_settings()
+            .update(Self::content_mask(false, true), |extras| {
+                content_filter::toggle_active_preset(&mut extras.content, &id);
+            });
     }
 
     pub(super) fn open_content_settings_page(&self) {

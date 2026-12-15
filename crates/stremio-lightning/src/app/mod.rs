@@ -9,6 +9,7 @@ mod catalog_sync;
 pub(crate) mod events;
 pub mod handles;
 pub(crate) mod images;
+pub mod local_settings;
 pub mod mask;
 pub mod model;
 pub mod mods_handle;
@@ -16,16 +17,16 @@ pub(crate) mod project;
 pub(crate) mod store;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, MutexGuard};
+use std::sync::Arc;
 
 use crate::plumbing::images::Images;
-use crate::plumbing::local_settings::LocalExtras;
 use crate::plumbing::logs::Logs;
 
 pub use handles::{
     AddonsHandle, BoardHandle, CalendarHandle, DetailsHandle, DiscoverHandle, LibraryHandle,
     PlayerHandle, SearchHandle, SettingsHandle, ViewportHandle,
 };
+pub use local_settings::LocalSettingsHandle;
 pub use mask::{ActiveScreen, AppNotice, ScreenMask};
 pub use model::{
     AppModel, AppModelField, AppRuntime, ArmedMod, BoardCatalogRange, BoardData, GridReport,
@@ -101,8 +102,8 @@ impl App {
         &self.store.logs
     }
 
-    pub fn local_extras(&self) -> MutexGuard<'_, LocalExtras> {
-        self.store.local_extras.lock().unwrap()
+    pub fn local_settings(&self) -> LocalSettingsHandle<'_> {
+        LocalSettingsHandle(&self.store)
     }
 
     pub fn viewport(&self) -> ViewportHandle<'_> {
