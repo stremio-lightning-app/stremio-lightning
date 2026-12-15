@@ -40,6 +40,9 @@ rfd = "0.18"
 tray-icon = { version = "0.27", default-features = false, features = ["ksni"] }
 gilrs = "0.11"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+mpris-server = { version = "0.11", features = ["tokio"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
@@ -72,4 +75,3 @@ embed-resource = "3.0.9"
 [dev-dependencies]
 # UI integration tests instantiate a real Slint `Window` without a display on CI.
 i-slint-backend-testing = "1.18"
-

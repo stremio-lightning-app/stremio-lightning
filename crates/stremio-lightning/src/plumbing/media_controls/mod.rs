@@ -6,6 +6,12 @@
 //! [`MediaControlsBackend`].
 
 mod format;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod linux_iface;
+#[cfg(target_os = "linux")]
+mod linux_map;
 mod state;
 
 use std::sync::mpsc::{self, Sender};
@@ -102,7 +108,7 @@ pub trait MediaControlsBackend: Send + 'static {
     fn clear(&mut self);
 }
 
-/// No-op backend default used until native OS adapters (#151/#152/#153) are wired in.
+/// No-op backend fallback for platforms without a native adapter yet.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoopBackend;
 
@@ -131,19 +137,22 @@ pub struct MediaControlsService {
 }
 
 impl MediaControlsService {
-    /// Spawns the Media Session service with the platform's native backend (currently [`NoopBackend`]).
+    /// Spawns the Media Session service with the platform's native backend.
     pub fn spawn(on_command: impl Fn(MediaCommand) + Send + Sync + 'static) -> Self {
         let handler: CommandHandler = Arc::new(on_command);
-        let backend = create_platform_backend(handler);
-        Self::with_backend(backend)
+        Self::with_boxed_backend(create_platform_backend(handler))
     }
 
     /// Spawns the Media Session service backed by an explicit [`MediaControlsBackend`].
     pub fn with_backend<B: MediaControlsBackend>(backend: B) -> Self {
+        Self::with_boxed_backend(Box::new(backend))
+    }
+
+    fn with_boxed_backend(backend: Box<dyn MediaControlsBackend>) -> Self {
         let (tx, rx) = mpsc::channel();
         let _ = std::thread::Builder::new()
             .name("stremio-media-controls".into())
-            .spawn(move || worker_loop(rx, Box::new(backend)));
+            .spawn(move || worker_loop(rx, backend));
         Self { tx }
     }
 
@@ -180,8 +189,14 @@ impl Drop for MediaControlsService {
     }
 }
 
-fn create_platform_backend(_on_command: CommandHandler) -> NoopBackend {
-    NoopBackend
+#[cfg(target_os = "linux")]
+fn create_platform_backend(on_command: CommandHandler) -> Box<dyn MediaControlsBackend> {
+    Box::new(linux::LinuxBackend::new(on_command))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn create_platform_backend(_on_command: CommandHandler) -> Box<dyn MediaControlsBackend> {
+    Box::new(NoopBackend)
 }
 
 fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, mut backend: Box<dyn MediaControlsBackend>) {
