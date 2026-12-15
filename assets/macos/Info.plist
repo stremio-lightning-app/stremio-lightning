@@ -36,7 +36,13 @@
         <string>stremio</string>
         <string>magnet</string>
       </array>
-    </dict>
+      <key>NSLocalNetworkUsageDescription</key>
+  <string>Stremio Lightning uses your local network to discover and cast video to Chromecast and DLNA devices.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_googlecast._tcp</string>
+  </array>
+</dict>
   </array>
   <key>CFBundleDocumentTypes</key>
   <array>
