@@ -73,6 +73,12 @@ impl MediaControlsBackend for LinuxBackend {
     }
 }
 
+fn playback_seeked_signal(timeline: TimelineState) -> Option<Signal> {
+    timeline.is_seek.then(|| Signal::Seeked {
+        position: secs_to_time(timeline.position_secs),
+    })
+}
+
 async fn connect_server(player: MprisPlayer) -> ZbusResult<Server<MprisPlayer>> {
     match Server::new(primary_bus_suffix(), player.clone()).await {
         Ok(server) => Ok(server),
@@ -139,11 +145,9 @@ async fn apply_update(
                 props.push(Property::Metadata(meta));
             }
             let _ = server.properties_changed(props).await;
-            let _ = server
-                .emit(Signal::Seeked {
-                    position: secs_to_time(timeline.position_secs),
-                })
-                .await;
+            if let Some(signal) = playback_seeked_signal(timeline) {
+                let _ = server.emit(signal).await;
+            }
         }
         BackendUpdate::Capabilities(caps) => {
             state.lock().unwrap().capabilities = caps;
@@ -156,9 +160,8 @@ async fn apply_update(
                 .await;
         }
         BackendUpdate::Volume(vol) => {
-            let clamped = clamp_volume(vol);
-            state.lock().unwrap().volume = clamped;
-            let _ = server.properties_changed([Property::Volume(clamped)]).await;
+            state.lock().unwrap().volume = vol;
+            let _ = server.properties_changed([Property::Volume(vol)]).await;
         }
         BackendUpdate::Clear => {
             {
@@ -180,6 +183,35 @@ async fn apply_update(
                     Property::CanPause(false),
                 ])
                 .await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mpris_server::Time;
+
+    use super::*;
+
+    #[test]
+    fn seeked_signal_emitted_only_when_timeline_is_seek() {
+        let non_seek = TimelineState {
+            position_secs: 42.5,
+            duration_secs: Some(3600.0),
+            rate: 1.5,
+            is_seek: false,
+        };
+        assert!(playback_seeked_signal(non_seek).is_none());
+
+        let seek = TimelineState {
+            is_seek: true,
+            ..non_seek
+        };
+        match playback_seeked_signal(seek) {
+            Some(Signal::Seeked { position }) => {
+                assert_eq!(position, Time::from_micros(42_500_000));
+            }
+            other => panic!("expected Signal::Seeked, got {other:?}"),
         }
     }
 }

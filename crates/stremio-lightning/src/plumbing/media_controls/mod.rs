@@ -5,6 +5,7 @@
 //! Native OS adapters (Linux MPRIS, Windows SMTC, macOS Now Playing) plug into
 //! [`MediaControlsBackend`].
 
+pub(crate) mod artwork;
 mod format;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -23,6 +24,9 @@ pub use state::TIMELINE_DRIFT_SECS;
 
 use state::SessionState;
 
+/// Default relative seek interval (in seconds) when user settings omit or zero it.
+pub const DEFAULT_SEEK_STEP_SECS: f64 = 10.0;
+
 /// Thread-safe callback invoked by OS backends when an inbound hardware/desktop command arrives.
 pub type CommandHandler = Arc<dyn Fn(MediaCommand) + Send + Sync>;
 
@@ -31,7 +35,6 @@ pub type CommandHandler = Arc<dyn Fn(MediaCommand) + Send + Sync>;
 pub struct MediaMetadata {
     pub title: String,
     pub artist: Option<String>,
-    pub album: Option<String>,
     pub artwork_url: Option<String>,
 }
 
@@ -50,6 +53,8 @@ pub struct TimelineState {
     pub position_secs: f64,
     pub duration_secs: Option<f64>,
     pub rate: f64,
+    /// True only when this update represents an explicit seek or >2.0s position discontinuity.
+    pub is_seek: bool,
 }
 
 impl Default for TimelineState {
@@ -58,16 +63,29 @@ impl Default for TimelineState {
             position_secs: 0.0,
             duration_secs: None,
             rate: 1.0,
+            is_seek: false,
         }
     }
 }
 
 /// Navigation and seeking capabilities exposed to the OS Media Session.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MediaCapabilities {
     pub can_go_next: bool,
     pub can_go_previous: bool,
     pub can_seek: bool,
+    pub seek_step_secs: f64,
+}
+
+impl Default for MediaCapabilities {
+    fn default() -> Self {
+        Self {
+            can_go_next: false,
+            can_go_previous: false,
+            can_seek: false,
+            seek_step_secs: DEFAULT_SEEK_STEP_SECS,
+        }
+    }
 }
 
 /// Inbound playback and window commands received from the OS Media Session.
@@ -138,9 +156,12 @@ pub struct MediaControlsService {
 
 impl MediaControlsService {
     /// Spawns the Media Session service with the platform's native backend.
-    pub fn spawn(on_command: impl Fn(MediaCommand) + Send + Sync + 'static) -> Self {
+    pub fn spawn(
+        handle: tokio::runtime::Handle,
+        on_command: impl Fn(MediaCommand) + Send + Sync + 'static,
+    ) -> Self {
         let handler: CommandHandler = Arc::new(on_command);
-        Self::with_boxed_backend(create_platform_backend(handler))
+        Self::with_boxed_backend(create_platform_backend(handle, handler))
     }
 
     /// Spawns the Media Session service backed by an explicit [`MediaControlsBackend`].
@@ -190,12 +211,18 @@ impl Drop for MediaControlsService {
 }
 
 #[cfg(target_os = "linux")]
-fn create_platform_backend(on_command: CommandHandler) -> Box<dyn MediaControlsBackend> {
+fn create_platform_backend(
+    _handle: tokio::runtime::Handle,
+    on_command: CommandHandler,
+) -> Box<dyn MediaControlsBackend> {
     Box::new(linux::LinuxBackend::new(on_command))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn create_platform_backend(_on_command: CommandHandler) -> Box<dyn MediaControlsBackend> {
+fn create_platform_backend(
+    _handle: tokio::runtime::Handle,
+    _on_command: CommandHandler,
+) -> Box<dyn MediaControlsBackend> {
     Box::new(NoopBackend)
 }
 

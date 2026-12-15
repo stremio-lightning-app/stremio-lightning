@@ -76,9 +76,6 @@ pub(crate) fn build_metadata(meta: &MediaMetadata, duration_secs: Option<f64>) -
     if let Some(artist) = meta.artist.as_deref().filter(|a| !a.is_empty()) {
         builder = builder.artist([artist]);
     }
-    if let Some(album) = meta.album.as_deref().filter(|a| !a.is_empty()) {
-        builder = builder.album(album);
-    }
     if let Some(art_url) = meta.artwork_url.as_deref().filter(|u| !u.is_empty()) {
         builder = builder.art_url(art_url);
     }
@@ -106,11 +103,10 @@ mod tests {
     }
 
     #[test]
-    fn metadata_mapping_sets_trackid_title_artist_album_art_url_and_length() {
+    fn metadata_mapping_sets_trackid_title_artist_art_url_and_length() {
         let input = MediaMetadata {
             title: "Good News About Hell (1x1)".to_owned(),
             artist: Some("Severance".to_owned()),
-            album: Some("Season 1".to_owned()),
             artwork_url: Some(
                 "https://images.metahub.space/poster/medium/tt11280740/img".to_owned(),
             ),
@@ -120,7 +116,6 @@ mod tests {
         assert_eq!(m.trackid(), Some(active_track_id()));
         assert_eq!(m.title(), Some("Good News About Hell (1x1)"));
         assert_eq!(m.artist(), Some(vec!["Severance".to_owned()]));
-        assert_eq!(m.album(), Some("Season 1"));
         assert_eq!(
             m.art_url().as_deref(),
             Some("https://images.metahub.space/poster/medium/tt11280740/img")
@@ -133,7 +128,6 @@ mod tests {
         let input = MediaMetadata {
             title: "Dune: Part Two".to_owned(),
             artist: Some(String::new()),
-            album: None,
             artwork_url: None,
         };
 
@@ -141,7 +135,6 @@ mod tests {
         assert_eq!(m.trackid(), Some(active_track_id()));
         assert_eq!(m.title(), Some("Dune: Part Two"));
         assert_eq!(m.artist(), None);
-        assert_eq!(m.album(), None);
         assert_eq!(m.art_url(), None);
         assert_eq!(m.length(), None);
 
