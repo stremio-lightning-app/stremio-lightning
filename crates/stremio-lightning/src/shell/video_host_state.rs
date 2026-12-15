@@ -103,7 +103,8 @@ impl HostState {
             .config
             .as_ref()
             .and_then(|c| c.mpv_config_path.as_deref());
-        match MpvSession::open(get_proc_address, cfg_path, logs, move || {
+        let software_gl = self.software_gl == Some(true);
+        match MpvSession::open(get_proc_address, cfg_path, software_gl, logs, move || {
             let _ = frame_weak.upgrade_in_event_loop(|w| w.window().request_redraw());
         }) {
             Ok(mut created) => {

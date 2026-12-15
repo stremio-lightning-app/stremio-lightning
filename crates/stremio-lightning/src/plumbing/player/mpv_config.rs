@@ -45,9 +45,23 @@ impl DesiredSettings {
     }
 }
 
+pub(super) fn software_gl_properties(software_gl: bool) -> &'static [(&'static str, &'static str)] {
+    // Bypass FBO and multi-pass scaling on software GL (llvmpipe) where vo=libmpv
+    // intermittently produces green or black-grid frames on initial playback (mpv#14577).
+    if software_gl {
+        &[("gpu-dumb-mode", "yes")]
+    } else {
+        &[]
+    }
+}
+
 /// Initializes libmpv with built-in defaults, optional user `mpv.conf`, and mandatory embedded
 /// invariants (`vo=libmpv`, `osc=no`, `keep-open=no`, `loop-file=no`, no mpv keyboard bindings).
-pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<Mpv, String> {
+pub(super) fn create_mpv(
+    mpv_config_path: Option<&str>,
+    software_gl: bool,
+    logs: &Logs,
+) -> Result<Mpv, String> {
     let custom_path = mpv_config_path.map(str::trim).filter(|p| !p.is_empty());
     let mut config_warning: Option<String> = None;
 
@@ -57,6 +71,9 @@ pub(super) fn create_mpv(mpv_config_path: Option<&str>, logs: &Logs) -> Result<M
         init.set_property("cache", "yes")?;
         // rgba8 avoids the dotted pattern rgba16f produced on OpenGL ES (RTX 3070, Windows).
         init.set_property("fbo-format", "rgba8")?;
+        for &(prop, val) in software_gl_properties(software_gl) {
+            let _ = init.set_property(prop, val);
+        }
         init.set_property("hwdec", "auto-safe")?;
         // Keep mpv audio track selection active when no audio output device is available.
         init.set_property("audio-fallback-to-null", "yes")?;
@@ -164,7 +181,9 @@ pub(super) fn apply_shaders(mpv: &Mpv, glsl_shaders: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fbo_format_for_shaders, mpv_sub_pos, shader_property_updates};
+    use super::{
+        fbo_format_for_shaders, mpv_sub_pos, shader_property_updates, software_gl_properties,
+    };
 
     #[test]
     fn mpv_sub_pos_maps_bottom_offset_and_controls_clearance() {
@@ -197,5 +216,11 @@ mod tests {
                 ("glsl-shaders", "KrigBilateral.glsl")
             ]
         );
+    }
+
+    #[test]
+    fn software_gl_enables_gpu_dumb_mode() {
+        assert_eq!(software_gl_properties(true), &[("gpu-dumb-mode", "yes")]);
+        assert!(software_gl_properties(false).is_empty());
     }
 }
