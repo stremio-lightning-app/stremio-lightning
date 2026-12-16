@@ -124,6 +124,7 @@ impl Wiring {
             start_time: start,
             metadata,
             server_base_url,
+            subtitle: None,
         };
         if let Some(window) = self.window.upgrade() {
             let ui = window.global::<PlayerUi>();

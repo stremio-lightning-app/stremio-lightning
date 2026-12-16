@@ -8,6 +8,8 @@ pub mod fake;
 pub mod lan;
 mod playback;
 mod probe;
+pub mod subtitles;
+mod tracks;
 pub mod transcode;
 pub mod types;
 pub mod wire;
@@ -20,6 +22,7 @@ use std::time::{Duration, Instant};
 use playback::ActiveLoad;
 use transcode::{HttpStreamProber, StreamProber};
 
+pub use subtitles::{CastSubtitleChoice, CastSubtitleStyle, CastSubtitleTrack};
 pub use transcode::StreamMetadata;
 pub use types::{
     CastBackend, CastDevice, CastEvent, CastLoadRequest, CastMediaStatus, CastPlaybackState,

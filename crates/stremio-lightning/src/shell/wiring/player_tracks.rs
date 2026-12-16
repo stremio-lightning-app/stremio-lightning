@@ -1,8 +1,9 @@
-//! Player audio and subtitle track UI adapter over `PlayerSession`.
+//! Player audio and subtitle track UI adapter over `PlayerSession` and active Cast Sessions.
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::Wiring;
+use crate::plumbing::casting::{CastSubtitleChoice, CastSubtitleStyle};
 use crate::screens::player;
 use crate::shell;
 use crate::shell::player_session::state::track_info_of;
@@ -11,6 +12,11 @@ use crate::PlayerUi;
 
 impl Wiring {
     pub(super) fn player_select_audio(&self, id: String) {
+        if self.cast.is_connected() {
+            let cast = self.cast.clone();
+            std::thread::spawn(move || cast.select_audio_track(id));
+            return;
+        }
         let _ = self.video.select_audio(&id);
     }
 
@@ -65,10 +71,28 @@ impl Wiring {
         model.ctx.profile.settings.interface_language.clone()
     }
 
+    fn cast_subtitle_style(&self) -> CastSubtitleStyle {
+        let cfg = self.app.settings().view().player_config;
+        CastSubtitleStyle::from_settings(
+            cfg.subtitles_size,
+            &cfg.subtitles_text_color,
+            &cfg.subtitles_background_color,
+            &cfg.subtitles_outline_color,
+        )
+    }
+
     pub(super) fn player_choose_language(&self, language: String) {
         if language.is_empty() {
             self.player_session.set_subtitles_off();
-            let _ = self.video.select_subtitles(None);
+            if self.cast.is_connected() {
+                if let Some(window) = self.window.upgrade() {
+                    window.global::<PlayerUi>().set_subtitles_enabled(false);
+                }
+                let cast = self.cast.clone();
+                std::thread::spawn(move || cast.select_subtitle(None));
+            } else {
+                let _ = self.video.select_subtitles(None);
+            }
         }
         self.browse_language(language);
     }
@@ -82,6 +106,43 @@ impl Wiring {
             .iter()
             .find(|subtitle| subtitle.id == id)
             .cloned();
+        if self.cast.is_connected() {
+            let style = self.cast_subtitle_style();
+            let choice = if let Some(candidate) = candidate {
+                self.player_session.pick_subtitle(&candidate.language, true);
+                Some(CastSubtitleChoice {
+                    url: Some(candidate.url.clone()),
+                    embedded_index: None,
+                    codec: None,
+                    name: player::variant_label(&candidate),
+                    language: candidate.language,
+                    style,
+                })
+            } else {
+                let track = self.player_session.find_shown_subtitle(&id);
+                if let Some(track) = track.as_ref() {
+                    self.player_session
+                        .pick_subtitle(&track.language, track.external);
+                }
+                Some(CastSubtitleChoice {
+                    url: None,
+                    embedded_index: id.parse::<usize>().ok(),
+                    codec: None,
+                    name: track
+                        .as_ref()
+                        .map_or_else(|| id.clone(), |t| t.title.clone()),
+                    language: track.map_or_else(String::new, |t| t.language),
+                    style,
+                })
+            };
+            if let Some(window) = self.window.upgrade() {
+                window.global::<PlayerUi>().set_subtitles_enabled(true);
+            }
+            let cast = self.cast.clone();
+            std::thread::spawn(move || cast.select_subtitle(choice));
+            return;
+        }
+
         if let Some(candidate) = &candidate {
             self.player_session.pick_subtitle(&candidate.language, true);
             let _ = self.video.add_subtitles(
@@ -99,6 +160,23 @@ impl Wiring {
     }
 
     pub(super) fn player_toggle_subtitles(&self) {
+        if self.cast.is_connected() {
+            let showing = self
+                .window
+                .upgrade()
+                .is_some_and(|w| w.global::<PlayerUi>().get_subtitles_enabled());
+            if showing {
+                self.player_session.set_subtitles_off();
+                if let Some(window) = self.window.upgrade() {
+                    window.global::<PlayerUi>().set_subtitles_enabled(false);
+                }
+                let cast = self.cast.clone();
+                std::thread::spawn(move || cast.select_subtitle(None));
+            } else if let Some(first) = self.app.player().view().subtitles.first().cloned() {
+                self.player_choose_subtitles(first.id);
+            }
+            return;
+        }
         let showing = self
             .video
             .status()

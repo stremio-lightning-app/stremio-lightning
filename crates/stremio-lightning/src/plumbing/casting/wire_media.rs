@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 
+use super::subtitles::CastSubtitleStyle;
 use super::types::{CastLoadRequest, CastMediaStatus, CastPlaybackState};
 use super::wire::{CastMessage, DEFAULT_SENDER_ID, NS_RECEIVER, RECEIVER_ID};
 
@@ -27,54 +28,92 @@ pub fn guess_content_type(url: &str) -> &'static str {
 }
 
 pub fn load_msg(transport_id: &str, request_id: u64, req: &CastLoadRequest) -> CastMessage {
-    let mut metadata = json!({
-        "metadataType": 0,
-        "title": req.title,
-    });
+    let mut metadata = json!({ "metadataType": 0, "title": req.title });
     if let Some(poster) = req.poster_url.as_deref().filter(|s| !s.is_empty()) {
         metadata["images"] = json!([{ "url": poster }]);
+    }
+    let mut media = json!({
+        "contentId": req.url,
+        "streamType": "BUFFERED",
+        "contentType": req.content_type,
+        "metadata": metadata,
+    });
+    let mut payload = json!({
+        "type": "LOAD",
+        "requestId": request_id,
+        "autoplay": true,
+        "currentTime": req.start_time.max(0.0),
+    });
+    if let Some(sub) = req.subtitle.as_ref() {
+        media["tracks"] = json!([{
+            "trackId": sub.track_id,
+            "type": "TEXT",
+            "trackContentId": sub.url,
+            "trackContentType": "text/vtt",
+            "name": sub.name,
+            "language": sub.language,
+            "subtype": "SUBTITLES",
+        }]);
+        media["textTrackStyle"] = sub.style.to_cast_json();
+        payload["activeTrackIds"] = json!([sub.track_id]);
+    }
+    payload["media"] = media;
+    CastMessage {
+        source_id: DEFAULT_SENDER_ID.to_owned(),
+        destination_id: transport_id.to_owned(),
+        namespace: NS_MEDIA.to_owned(),
+        payload_utf8: payload.to_string(),
+    }
+}
+
+pub fn edit_tracks_info_msg(
+    transport_id: &str,
+    media_session_id: i64,
+    active_track_ids: &[i64],
+    style: Option<&CastSubtitleStyle>,
+    request_id: u64,
+) -> CastMessage {
+    let mut payload = json!({
+        "type": "EDIT_TRACKS_INFO",
+        "mediaSessionId": media_session_id,
+        "activeTrackIds": active_track_ids,
+        "requestId": request_id,
+    });
+    if let Some(style) = style {
+        payload["textTrackStyle"] = style.to_cast_json();
     }
     CastMessage {
         source_id: DEFAULT_SENDER_ID.to_owned(),
         destination_id: transport_id.to_owned(),
         namespace: NS_MEDIA.to_owned(),
-        payload_utf8: json!({
-            "type": "LOAD",
-            "requestId": request_id,
-            "autoplay": true,
-            "currentTime": req.start_time.max(0.0),
-            "media": {
-                "contentId": req.url,
-                "streamType": "BUFFERED",
-                "contentType": req.content_type,
-                "metadata": metadata,
-            }
-        })
-        .to_string(),
+        payload_utf8: payload.to_string(),
     }
 }
 
 pub fn play_msg(transport_id: &str, media_session_id: i64, request_id: u64) -> CastMessage {
-    CastMessage {
-        source_id: DEFAULT_SENDER_ID.to_owned(),
-        destination_id: transport_id.to_owned(),
-        namespace: NS_MEDIA.to_owned(),
-        payload_utf8: json!({
-            "type": "PLAY",
-            "mediaSessionId": media_session_id,
-            "requestId": request_id,
-        })
-        .to_string(),
-    }
+    media_cmd(transport_id, "PLAY", media_session_id, request_id)
 }
 
 pub fn pause_msg(transport_id: &str, media_session_id: i64, request_id: u64) -> CastMessage {
+    media_cmd(transport_id, "PAUSE", media_session_id, request_id)
+}
+
+pub fn stop_media_msg(transport_id: &str, media_session_id: i64, request_id: u64) -> CastMessage {
+    media_cmd(transport_id, "STOP", media_session_id, request_id)
+}
+
+fn media_cmd(
+    transport_id: &str,
+    kind: &str,
+    media_session_id: i64,
+    request_id: u64,
+) -> CastMessage {
     CastMessage {
         source_id: DEFAULT_SENDER_ID.to_owned(),
         destination_id: transport_id.to_owned(),
         namespace: NS_MEDIA.to_owned(),
         payload_utf8: json!({
-            "type": "PAUSE",
+            "type": kind,
             "mediaSessionId": media_session_id,
             "requestId": request_id,
         })
@@ -102,30 +141,12 @@ pub fn seek_msg(
     }
 }
 
-pub fn stop_media_msg(transport_id: &str, media_session_id: i64, request_id: u64) -> CastMessage {
-    CastMessage {
-        source_id: DEFAULT_SENDER_ID.to_owned(),
-        destination_id: transport_id.to_owned(),
-        namespace: NS_MEDIA.to_owned(),
-        payload_utf8: json!({
-            "type": "STOP",
-            "mediaSessionId": media_session_id,
-            "requestId": request_id,
-        })
-        .to_string(),
-    }
-}
-
 pub fn get_status_msg(transport_id: &str, request_id: u64) -> CastMessage {
     CastMessage {
         source_id: DEFAULT_SENDER_ID.to_owned(),
         destination_id: transport_id.to_owned(),
         namespace: NS_MEDIA.to_owned(),
-        payload_utf8: json!({
-            "type": "GET_STATUS",
-            "requestId": request_id,
-        })
-        .to_string(),
+        payload_utf8: json!({ "type": "GET_STATUS", "requestId": request_id }).to_string(),
     }
 }
 
@@ -207,6 +228,8 @@ pub fn parse_media_status(
         Some("BUFFERING") | Some("LOADING") => CastPlaybackState::Buffering,
         _ => CastPlaybackState::Idle,
     };
+    let ended = state == CastPlaybackState::Idle
+        && entry.get("idleReason").and_then(Value::as_str) == Some("FINISHED");
     let time = entry
         .get("currentTime")
         .and_then(Value::as_f64)
@@ -218,16 +241,16 @@ pub fn parse_media_status(
         .and_then(Value::as_f64)
         .filter(|d| *d > 0.0)
         .unwrap_or(last_duration);
-    let loaded = state != CastPlaybackState::Idle;
     Some(ParsedMediaStatus {
         media_session_id,
         status: CastMediaStatus {
-            loaded,
+            loaded: state != CastPlaybackState::Idle,
             state,
             time,
             duration,
             volume: last_volume,
             muted: last_muted,
+            ended,
         },
     })
 }

@@ -13,6 +13,8 @@ pub(super) struct ActiveLoad {
     pub(super) original_req: CastLoadRequest,
     pub(super) device_host: IpAddr,
     pub(super) via_hlsv2: bool,
+    pub(super) burned_subtitle: bool,
+    pub(super) audio_track: Option<String>,
 }
 
 impl CastService {
@@ -53,6 +55,8 @@ impl CastService {
                         original_req: req,
                         device_host: dev.host,
                         via_hlsv2: false,
+                        burned_subtitle: false,
+                        audio_track: None,
                     });
                 }
                 if let Err(err) = self.backend.load(direct) {
@@ -178,6 +182,8 @@ impl CastService {
                 original_req,
                 device_host,
                 via_hlsv2: true,
+                burned_subtitle: false,
+                audio_track: None,
             });
         }
         if let Err(err) = self.backend.load(transcoded) {
@@ -240,7 +246,7 @@ impl CastService {
         self.set_muted(!muted);
     }
 
-    fn fail_playback(&self, err: String) {
+    pub(super) fn fail_playback(&self, err: String) {
         let snapshot = {
             let mut inner = self.inner.lock().unwrap();
             inner.active_load = None;
@@ -252,7 +258,7 @@ impl CastService {
         self.notify(snapshot);
     }
 
-    fn record_error(&self, err: String) {
+    pub(super) fn record_error(&self, err: String) {
         let snapshot = {
             let mut inner = self.inner.lock().unwrap();
             inner.error = Some(err);

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::fake::FakeCastBackend;
+use super::subtitles::{self, CastSubtitleChoice, CastSubtitleStyle};
 use super::transcode::{
     self, MetadataDecision, PlaybackRoute, ProbeInfo, ProbeOutcome, StreamProber,
 };
@@ -33,6 +34,7 @@ fn load_req(url: &str) -> CastLoadRequest {
         start_time: 15.0,
         metadata: StreamMetadata::default(),
         server_base_url: Some("http://127.0.0.1:11470/".to_owned()),
+        subtitle: None,
     }
 }
 
@@ -467,4 +469,85 @@ fn connect_failure_surfaces_error_and_clears_connecting_state() {
     assert!(state.connected_device.is_none());
     assert!(state.connecting_device_id.is_none());
     assert_eq!(state.error.as_deref(), Some("device unreachable"));
+}
+
+#[test]
+fn subtitle_webvtt_url_and_text_track_style_mapping_work() {
+    let lan_ip = Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)));
+    let vtt = subtitles::build_webvtt_url_with(
+        "http://127.0.0.1:11470/",
+        "https://subs.example.com/en.srt",
+        lan_ip,
+    )
+    .expect("vtt url");
+    assert_eq!(
+        vtt,
+        "http://192.168.1.10:11470/subtitles.vtt?from=https%3A%2F%2Fsubs.example.com%2Fen.srt"
+    );
+
+    let style = CastSubtitleStyle::from_settings(150, "#FFFFFF00", "#80000000", "#FF000000");
+    assert!((style.font_scale - 1.5).abs() < 0.01);
+    assert_eq!(style.foreground_color, "#FFFF00FF");
+    assert_eq!(style.background_color, "#00000080");
+    assert_eq!(style.edge_color, "#000000FF");
+    assert_eq!(style.edge_type, "OUTLINE");
+}
+
+#[test]
+fn subtitle_sidecar_disable_image_burn_in_and_audio_switch_preserve_position() {
+    let backend = FakeCastBackend::new();
+    let prober = FakeProber::new(true, ProbeOutcome::Unavailable);
+    let svc = CastService::with_prober(backend.clone(), prober, Duration::from_secs(30));
+    svc.acquire_discovery();
+    backend.emit(CastEvent::DeviceFound(sample_device("cc-sub", "Den TV")));
+    svc.connect("cc-sub");
+
+    svc.load_media(load_req("https://cdn.example.com/movie.mp4"));
+    svc.seek(95.0);
+
+    // Selecting a text subtitle on direct-play loads sidecar WebVTT track at current position.
+    svc.select_subtitle(Some(CastSubtitleChoice {
+        url: Some("https://subs.example.com/en.srt".to_owned()),
+        embedded_index: None,
+        codec: Some("subrip".to_owned()),
+        name: "English".to_owned(),
+        language: "eng".to_owned(),
+        style: CastSubtitleStyle::default(),
+    }));
+    let loads = backend.loaded_requests();
+    assert_eq!(loads.len(), 2);
+    assert!((loads[1].start_time - 95.0).abs() < 0.1);
+    let sub = loads[1].subtitle.as_ref().expect("sidecar subtitle");
+    assert!(sub.url.contains("/subtitles.vtt?from="));
+    let wire_load = wire_media::load_msg("web-9", 5, &loads[1]);
+    assert!(wire_load.payload_utf8.contains("textTrackStyle"));
+    assert!(wire_load.payload_utf8.contains("activeTrackIds"));
+
+    // Disabling subtitles clears active text tracks via EDIT_TRACKS_INFO.
+    svc.select_subtitle(None);
+    assert_eq!(backend.active_tracks_calls(), vec![Vec::<i64>::new()]);
+
+    // Image-based PGS subtitle falls back to /hlsv2/{id}/burn at current position.
+    svc.select_subtitle(Some(CastSubtitleChoice {
+        url: None,
+        embedded_index: Some(2),
+        codec: Some("hdmv_pgs_subtitle".to_owned()),
+        name: "English PGS".to_owned(),
+        language: "eng".to_owned(),
+        style: CastSubtitleStyle::default(),
+    }));
+    let loads = backend.loaded_requests();
+    assert_eq!(loads.len(), 3);
+    assert!(loads[2].url.contains("/hlsv2/"));
+    assert!(loads[2].url.contains("/burn?"));
+    assert!(loads[2].url.contains("subtitleTrack=2"));
+    assert!((loads[2].start_time - 95.0).abs() < 0.1);
+
+    // Switching audio tracks routes through /hlsv2 with audioTrack and preserves position.
+    svc.select_audio_track("1".to_owned());
+    let loads = backend.loaded_requests();
+    assert_eq!(loads.len(), 4);
+    assert!(loads[3].url.contains("/hlsv2/"));
+    assert!(loads[3].url.contains("audioTrack=1"));
+    assert!((loads[3].start_time - 95.0).abs() < 0.1);
 }
