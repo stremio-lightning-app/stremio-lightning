@@ -209,8 +209,8 @@ fn the_screen_lists_what_is_installed_and_its_actions_reach_the_disk() {
         [
             "builtin:aniskip",
             "builtin:pause-on-lost-focus",
-            "builtin:video-enhancer",
-            "builtin:seek-thumbnails"
+            "builtin:seek-thumbnails",
+            "builtin:video-enhancer"
         ]
     );
     assert_eq!(
@@ -218,14 +218,14 @@ fn the_screen_lists_what_is_installed_and_its_actions_reach_the_disk() {
         [
             "AniSkip",
             "Pause on losing focus",
-            "Video Enhancer",
-            "Seekbar Thumbnails"
+            "Seekbar Thumbnails",
+            "Video Enhancer"
         ]
     );
     assert!(plugins[0].enabled && plugins[0].has_settings && !plugins[0].removable);
     assert!(!plugins[1].enabled && !plugins[1].has_settings && !plugins[1].removable);
-    assert!(!plugins[2].enabled && !plugins[2].has_settings && !plugins[2].removable);
-    assert!(plugins[3].enabled && !plugins[3].has_settings && !plugins[3].removable);
+    assert!(plugins[2].enabled && !plugins[2].has_settings && !plugins[2].removable);
+    assert!(!plugins[3].enabled && !plugins[3].has_settings && !plugins[3].removable);
 
     let themes = cards_of(&data, Page::Themes);
     assert_eq!(names(&themes), ["Amoled Theme", "Green", "Odd", "Red"]);
@@ -473,14 +473,14 @@ fn the_window_opens_every_page_and_removes_a_theme_in_two_presses() {
                 == [
                     "builtin:aniskip",
                     "builtin:pause-on-lost-focus",
-                    "builtin:video-enhancer",
                     "builtin:seek-thumbnails",
+                    "builtin:video-enhancer",
                 ]
                 && !cards[1].enabled
                 && !cards[1].has_settings
-                && !cards[2].enabled
+                && cards[2].enabled
                 && !cards[2].has_settings
-                && cards[3].enabled
+                && !cards[3].enabled
                 && !cards[3].has_settings
             {
                 Ok(ids.join(", "))

@@ -26,6 +26,9 @@ fn mods_plugins_shows_software_gl_warning_before_video_enhancer_is_enabled() {
     let data_dir = temp_dir("mods");
     let booted = stremio_lightning::boot(data_dir.clone()).expect("app boots");
     let window = &booted.window;
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1280.0, 960.0));
     ui_driver::pump_for(window);
 
     let mods_tab = ui_driver::find(window, "Mods").expect("Mods tab");
