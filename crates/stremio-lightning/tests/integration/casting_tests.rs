@@ -234,14 +234,13 @@ fn connecting_while_playing_exits_pip_and_hands_off_to_cast_device() {
     let cast_ui = booted.window.global::<CastUi>();
     let player_ui = booted.window.global::<PlayerUi>();
 
-    // Open a Video locally and enter PiP before connecting to Chromecast.
+    // Open a Video locally and wait for headless mpv start attempt to settle.
     dispatch_player_stream(&booted, "https://cdn.example.com/episode.mp4");
-    pump_until(|| booted.window.get_playing());
+    pump_until(|| booted.window.get_playing() && !player_ui.get_error().is_empty());
     // Clear headless mpv unavailability error so PiP toggle is permitted.
     player_ui.set_error("".into());
     player_ui.set_loaded(true);
     player_ui.invoke_toggle_pip();
-    ui_driver::pump(Duration::from_millis(20));
     assert!(player_ui.get_pip());
 
     // Connect to Chromecast: PiP exits and stream loads on Cast Device.
