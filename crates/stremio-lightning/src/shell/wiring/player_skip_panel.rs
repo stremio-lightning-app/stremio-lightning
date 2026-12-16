@@ -28,20 +28,30 @@ impl Wiring {
         }
     }
 
-    pub(super) fn open_skip(&self) {
+    fn update_skip_panel(
+        &self,
+        f: impl FnOnce(&mut SkipSession, Option<&str>, f64) -> SkipPanelData,
+    ) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
         let target_video = self.skip_target().map(|(v, ..)| v);
         let playhead = self.current_playhead_for(target_video.as_deref());
-        let panel = self
-            .player_session
-            .skip()
-            .lock()
-            .unwrap()
-            .open_panel(target_video.as_deref(), playhead);
+        let panel = f(
+            &mut self.player_session.skip().lock().unwrap(),
+            target_video.as_deref(),
+            playhead,
+        );
         apply_skip_panel(&window, &panel);
+    }
+
+    pub(super) fn open_skip(&self) {
+        self.update_skip_panel(|s, v, p| s.open_panel(v, p));
         self.ask_skip_rates();
+    }
+
+    pub(super) fn pick_skip_kind(&self, kind: String) {
+        self.update_skip_panel(|s, v, p| s.pick_kind(&kind, v, p));
     }
 
     fn ask_skip_rates(&self) {
@@ -55,11 +65,9 @@ impl Wiring {
         let length = duration.round() as u64;
         let skip_wanted = self.app.local_settings().read().skip_intros;
         let generation = self.player_session.skip().lock().unwrap().generation;
-        let (session, weak, logs_h) = (
-            self.player_session.clone(),
-            self.window.clone(),
-            self.app.logs().clone(),
-        );
+        let session = self.player_session.clone();
+        let weak = self.window.clone();
+        let logs_h = self.app.logs().clone();
         self.handle.spawn(async move {
             let key = skip::EpisodeKey {
                 meta_id: &meta_id,
@@ -78,31 +86,13 @@ impl Wiring {
                 return;
             }
             let (playhead, duration_now) = session.time_and_duration();
-            logs_h.record(
-                logs::Source::App,
-                "Skip",
-                logs::Level::Debug,
-                format!("The timing panel asked again: {} row(s)", found.len()),
-            );
+            let msg = format!("The timing panel asked again: {} row(s)", found.len());
+            logs_h.record(logs::Source::App, "Skip", logs::Level::Debug, msg);
             let _ = weak.upgrade_in_event_loop(move |window| {
                 sync_skip_overlay(&window, &session, generation, duration_now, skip_wanted);
                 apply_fetched_skip(&window, session.skip(), &found, playhead);
             });
         });
-    }
-
-    pub(super) fn pick_skip_kind(&self, kind: String) {
-        let Some(window) = self.window.upgrade() else {
-            return;
-        };
-        let target_video = self.skip_target().map(|(v, ..)| v);
-        let playhead = self.current_playhead_for(target_video.as_deref());
-        let panel = self.player_session.skip().lock().unwrap().pick_kind(
-            &kind,
-            target_video.as_deref(),
-            playhead,
-        );
-        apply_skip_panel(&window, &panel);
     }
 
     pub(super) fn submit_skip(&self, kind: String, start: String, end: String) {
@@ -136,11 +126,9 @@ impl Wiring {
             return;
         };
         ui.set_skip_notice("Sending…".into());
-        let (logs_h, session, weak) = (
-            self.app.logs().clone(),
-            self.player_session.clone(),
-            self.window.clone(),
-        );
+        let logs_h = self.app.logs().clone();
+        let session = self.player_session.clone();
+        let weak = self.window.clone();
         let (generation, cache_dur) = {
             let s = session.skip().lock().unwrap();
             (s.generation, s.length.map(|l| l as f64))
@@ -161,15 +149,11 @@ impl Wiring {
             };
             match session.skip_client().submit(&sub, cache_dur).await {
                 Ok(rate) => {
-                    logs_h.record(
-                        logs::Source::App,
-                        "Skip",
-                        logs::Level::Info,
-                        format!(
-                            "AniSkip keeps {:.1}-{:.1} as {}",
-                            validated.start, validated.end, rate.id
-                        ),
+                    let msg = format!(
+                        "AniSkip keeps {:.1}-{:.1} as {}",
+                        validated.start, validated.end, rate.id
                     );
+                    logs_h.record(logs::Source::App, "Skip", logs::Level::Info, msg);
                     let Some((new_gen, rows)) = session
                         .skip()
                         .lock()
@@ -186,14 +170,17 @@ impl Wiring {
                         ui.set_skip_notice("Sent. Thank you.".into());
                     });
                 }
-                Err(err) => report_skip_error(
-                    &logs_h,
-                    &weak,
-                    session.skip(),
-                    generation,
-                    "AniSkip refused a timing",
-                    err,
-                ),
+                Err(err) => {
+                    let s = session.skip();
+                    report_skip_error(
+                        &logs_h,
+                        &weak,
+                        s,
+                        generation,
+                        "AniSkip refused a timing",
+                        err,
+                    );
+                }
             }
         });
     }
@@ -208,11 +195,9 @@ impl Wiring {
         window
             .global::<PlayerUi>()
             .set_skip_notice("Sending…".into());
-        let (logs_h, weak, session) = (
-            self.app.logs().clone(),
-            self.window.clone(),
-            self.player_session.clone(),
-        );
+        let logs_h = self.app.logs().clone();
+        let weak = self.window.clone();
+        let session = self.player_session.clone();
         let generation = session.skip().lock().unwrap().generation;
         self.handle.spawn(async move {
             match session.skip_client().vote(&id, up).await {
@@ -232,14 +217,10 @@ impl Wiring {
                         }
                     });
                 }
-                Err(err) => report_skip_error(
-                    &logs_h,
-                    &weak,
-                    session.skip(),
-                    generation,
-                    "A vote was refused",
-                    err,
-                ),
+                Err(err) => {
+                    let s = session.skip();
+                    report_skip_error(&logs_h, &weak, s, generation, "A vote was refused", err);
+                }
             }
         });
     }

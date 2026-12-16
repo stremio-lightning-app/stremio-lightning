@@ -30,7 +30,7 @@ mod update;
 mod viewport;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use slint::{ComponentHandle, Timer, Weak};
 
