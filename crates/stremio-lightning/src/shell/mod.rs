@@ -10,7 +10,7 @@ use slint::ComponentHandle;
 
 use crate::app::{App, AppNotice};
 use crate::plumbing::casting::{
-    chromecast::ChromecastBackend, CastBackend, CastService, CastState,
+    composite::CompositeCastBackend, CastBackend, CastService, CastState,
 };
 use crate::plumbing::media_controls::{MediaCommand, MediaControlsService};
 use crate::plumbing::stream_server::Supervisor;
@@ -123,7 +123,7 @@ pub(crate) fn dispatch_dropped_file(id: u64, window: &MainWindow, path: std::pat
 /// Attaches the desktop window, winit host, themes, video host, stream server, and callbacks to
 /// `app`, wiring `AppNotice` push notifications so zero polling timers are needed.
 pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::Handle) -> u64 {
-    let backend = Arc::new(ChromecastBackend::new(tokio.clone()));
+    let backend = Arc::new(CompositeCastBackend::new(tokio.clone()));
     attach_with_cast_backend(window, app, tokio, backend)
 }
 

@@ -4,6 +4,10 @@
 pub mod chromecast;
 mod chromecast_session;
 mod chromecast_tls;
+pub mod composite;
+pub mod dlna;
+mod dlna_session;
+pub mod dlna_xml;
 pub mod fake;
 pub mod lan;
 mod playback;
