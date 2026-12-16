@@ -815,22 +815,13 @@ fn the_window_lists_what_was_logged_and_filters_it() {
                 (Some(first), Some(second)) => {
                     let label0 = format!("Show {} {}: {}", first.time, first.source, first.text);
                     let label1 = format!("Show {} {}: {}", second.time, second.source, second.text);
-                    match (
-                        ui_driver::find(window, &label0),
-                        ui_driver::find(window, &label1),
-                    ) {
-                        (Some(h0), Some(h1)) => {
+                    match ui_driver::find(window, &label0) {
+                        Some(h0) => {
                             let p0 = h0.absolute_position();
                             let s0 = h0.size();
-                            let p1 = h1.absolute_position();
-                            let s1 = h1.size();
                             let start = slint::LogicalPosition::new(
                                 p0.x + s0.width * 0.5,
                                 p0.y + s0.height * 0.5,
-                            );
-                            let end = slint::LogicalPosition::new(
-                                p1.x + s1.width * 0.5,
-                                p1.y + s1.height * 0.5,
                             );
                             window.window().dispatch_event(
                                 slint::platform::WindowEvent::PointerPressed {
@@ -839,26 +830,42 @@ fn the_window_lists_what_was_logged_and_filters_it() {
                                 },
                             );
                             ui_driver::pump(Duration::from_millis(30));
-                            window.window().dispatch_event(
-                                slint::platform::WindowEvent::PointerMoved { position: end },
-                            );
-                            ui_driver::pump(Duration::from_millis(30));
-                            window.window().dispatch_event(
-                                slint::platform::WindowEvent::PointerReleased {
-                                    position: end,
-                                    button: slint::platform::PointerEventButton::Left,
-                                },
-                            );
-                            wait(window, Duration::from_secs(5), |window| {
-                                let count = window.global::<ModsUi>().get_data().log_selected_count;
-                                if count >= 2 {
-                                    Ok(format!("{count} rows selected"))
-                                } else {
-                                    Err(format!("selected count is {count}"))
+                            // Re-locate the second row after pumping: a background log prepended
+                            // during press/pump shifts row 0 down into row 1's old coordinates.
+                            match ui_driver::find(window, &label1) {
+                                Some(h1) => {
+                                    let p1 = h1.absolute_position();
+                                    let s1 = h1.size();
+                                    let end = slint::LogicalPosition::new(
+                                        p1.x + s1.width * 0.5,
+                                        p1.y + s1.height * 0.5,
+                                    );
+                                    window.window().dispatch_event(
+                                        slint::platform::WindowEvent::PointerMoved {
+                                            position: end,
+                                        },
+                                    );
+                                    ui_driver::pump(Duration::from_millis(30));
+                                    window.window().dispatch_event(
+                                        slint::platform::WindowEvent::PointerReleased {
+                                            position: end,
+                                            button: slint::platform::PointerEventButton::Left,
+                                        },
+                                    );
+                                    wait(window, Duration::from_secs(5), |window| {
+                                        let count =
+                                            window.global::<ModsUi>().get_data().log_selected_count;
+                                        if count >= 2 {
+                                            Ok(format!("{count} rows selected"))
+                                        } else {
+                                            Err(format!("selected count is {count}"))
+                                        }
+                                    })
                                 }
-                            })
+                                None => Err("could not locate second log row on screen".to_owned()),
+                            }
                         }
-                        _ => Err("could not locate first two log rows on screen".to_owned()),
+                        None => Err("could not locate first log row on screen".to_owned()),
                     }
                 }
                 _ => Err("fewer than two log rows on screen".to_owned()),
