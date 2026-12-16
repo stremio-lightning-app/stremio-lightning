@@ -140,19 +140,19 @@ impl AppStore {
 
     pub(crate) fn build_mods_data(&self) -> mods::Data {
         let extras = self.read_local_extras();
-        let page = mods::Page::from_id(&self.mods_page.lock().unwrap());
-        let pick = self.mods_plugin.lock().unwrap().clone();
-        let edits = self.mods_edits.lock().unwrap().clone();
-        let armed = self
-            .mods_armed
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|a| a.id.clone());
+        let (page, pick, edits, armed, sel, clearing, export) = {
+            let state = self.mods.lock().unwrap();
+            (
+                state.page,
+                state.plugin.clone(),
+                state.edits.clone(),
+                state.armed.as_ref().map(|a| a.id.clone()),
+                state.log_selection.clone(),
+                state.clearing,
+                state.export.clone(),
+            )
+        };
         let entries = self.logs.entries();
-        let sel = self.log_selection.lock().unwrap().clone();
-        let clearing = *self.mods_clearing.lock().unwrap();
-        let export = self.mods_export.lock().unwrap().clone();
         let cached = self.installed_themes.lock().unwrap();
         let screen = mods::data(
             &theme_store::themes_dir(&self.data_dir),
@@ -175,8 +175,10 @@ impl AppStore {
 
     pub(crate) fn refresh_mods_logs(&self) {
         let entries = self.logs.entries();
-        let sel = self.log_selection.lock().unwrap().clone();
-        let clearing = *self.mods_clearing.lock().unwrap();
+        let (sel, clearing) = {
+            let state = self.mods.lock().unwrap();
+            (state.log_selection.clone(), state.clearing)
+        };
         {
             let mut slot = self.snapshot.lock().unwrap();
             let next = (*slot.mods).clone().with_logs(&entries, &sel, clearing);

@@ -6,6 +6,8 @@ use serde_json::{json, Value as Json};
 use super::catalogue::ModCard;
 use crate::plumbing::local_settings::LocalExtras;
 
+pub use super::builtin_id::{BuiltinPluginId, Switch};
+
 pub struct Builtin {
     pub id: &'static str,
     pub name: &'static str,
@@ -14,32 +16,6 @@ pub struct Builtin {
     pub switch: Switch,
     pub needs_gpu: bool,
     pub fields: &'static [Field],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Switch {
-    SkipIntros,
-    PauseOnLostFocus,
-    VideoEnhancer,
-}
-
-impl Switch {
-    #[must_use]
-    pub fn reads(self, extras: &LocalExtras) -> bool {
-        match self {
-            Self::SkipIntros => extras.skip_intros,
-            Self::PauseOnLostFocus => extras.pause_on_lost_focus,
-            Self::VideoEnhancer => extras.video_enhancer,
-        }
-    }
-
-    pub fn writes(self, extras: &mut LocalExtras, enabled: bool) {
-        match self {
-            Self::SkipIntros => extras.skip_intros = enabled,
-            Self::PauseOnLostFocus => extras.pause_on_lost_focus = enabled,
-            Self::VideoEnhancer => extras.video_enhancer = enabled,
-        }
-    }
 }
 
 /// Validation policy declared alongside each built-in `Field` so `mods/settings.rs` stays generic.
@@ -116,55 +92,59 @@ impl Field {
     }
 }
 
-pub const ALL: &[Builtin] = &[Builtin {
-    id: "builtin:aniskip",
-    name: "AniSkip",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Skip anime openings, endings and recaps, read from AniSkip v2.",
-    switch: Switch::SkipIntros,
-    needs_gpu: false,
-    fields: &[
-        Field {
-            key: "provider_name",
-            label: "Submitter name",
-            hint: "The name your submission is shown under on AniSkip.",
-            kind: FieldKind::Text { default: "Stremio Lightning" },
-            validation: Validation::NonEmptyDefault("Stremio Lightning"),
-        },
-        Field {
-            key: "submitter_id",
-            label: "Submitter ID",
-            hint: "A UUID. Leave it empty to make one on the first submission, or paste the one you already use to keep your votes together.",
-            kind: FieldKind::Text { default: "" },
-            validation: Validation::RequiredUuid,
-        },
-        Field {
-            key: "submit_button",
-            label: "Submit button in the player",
-            hint: "Draws a button beside the skip disc so a wrong or missing skip time can be sent back.",
-            kind: FieldKind::Toggle { default: true },
-            validation: Validation::None,
-        },
-    ],
-},
-Builtin {
-    id: "builtin:pause-on-lost-focus",
-    name: "Pause on losing focus",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "Pause video playback when the app window loses focus and resume on return.",
-    switch: Switch::PauseOnLostFocus,
-    needs_gpu: false,
-    fields: &[],
-},
-Builtin {
-    id: "builtin:video-enhancer",
-    name: "Video Enhancer",
-    version: env!("CARGO_PKG_VERSION"),
-    description: "GPU video upscaling shaders (Movie / Anime4K) in the player.",
-    switch: Switch::VideoEnhancer,
-    needs_gpu: true,
-    fields: &[],
-}];
+pub const ALL: &[Builtin] = &[
+    Builtin {
+        id: BuiltinPluginId::AniSkip.id(),
+        name: "AniSkip",
+        version: env!("CARGO_PKG_VERSION"),
+        description: "Skip anime openings, endings and recaps, read from AniSkip v2.",
+        switch: Switch::SkipIntros,
+        needs_gpu: false,
+        fields: &[
+            Field {
+                key: "provider_name",
+                label: "Submitter name",
+                hint: "The name your submission is shown under on AniSkip.",
+                kind: FieldKind::Text {
+                    default: "Stremio Lightning",
+                },
+                validation: Validation::NonEmptyDefault("Stremio Lightning"),
+            },
+            Field {
+                key: "submitter_id",
+                label: "Submitter ID",
+                hint: "A UUID. Leave it empty to make one on the first submission, or paste the one you already use to keep your votes together.",
+                kind: FieldKind::Text { default: "" },
+                validation: Validation::RequiredUuid,
+            },
+            Field {
+                key: "submit_button",
+                label: "Submit button in the player",
+                hint: "Draws a button beside the skip disc so a wrong or missing skip time can be sent back.",
+                kind: FieldKind::Toggle { default: true },
+                validation: Validation::None,
+            },
+        ],
+    },
+    Builtin {
+        id: BuiltinPluginId::PauseOnLostFocus.id(),
+        name: "Pause on losing focus",
+        version: env!("CARGO_PKG_VERSION"),
+        description: "Pause video playback when the app window loses focus and resume on return.",
+        switch: Switch::PauseOnLostFocus,
+        needs_gpu: false,
+        fields: &[],
+    },
+    Builtin {
+        id: BuiltinPluginId::VideoEnhancer.id(),
+        name: "Video Enhancer",
+        version: env!("CARGO_PKG_VERSION"),
+        description: "GPU video upscaling shaders (Movie / Anime4K) in the player.",
+        switch: Switch::VideoEnhancer,
+        needs_gpu: true,
+        fields: &[],
+    },
+];
 
 #[must_use]
 pub fn get(id: &str) -> Option<&'static Builtin> {
@@ -211,11 +191,19 @@ pub fn set_value(extras: &mut LocalExtras, id: &str, key: &str, value: Json) {
 }
 
 #[must_use]
-pub fn submitter(extras: &LocalExtras) -> Option<String> {
-    let field = fields("builtin:aniskip")
+pub fn skip_submit_shown(extras: &LocalExtras) -> bool {
+    let id = BuiltinPluginId::AniSkip.id();
+    fields(id)
         .iter()
-        .find(|f| f.key == "submitter_id")?;
-    value(extras, "builtin:aniskip", field)
+        .find(|field| field.key == "submit_button")
+        .is_none_or(|field| value(extras, id, field) == Json::Bool(true))
+}
+
+#[must_use]
+pub fn submitter(extras: &LocalExtras) -> Option<String> {
+    let id = BuiltinPluginId::AniSkip.id();
+    let field = fields(id).iter().find(|f| f.key == "submitter_id")?;
+    value(extras, id, field)
         .as_str()
         .map(str::trim)
         .filter(|text| is_uuid(text))
@@ -227,7 +215,12 @@ pub fn ensure_submitter(extras: &mut LocalExtras, fresh_id: &str) -> bool {
     if submitter(extras).is_some() || !is_uuid(fresh_id) {
         return false;
     }
-    set_value(extras, "builtin:aniskip", "submitter_id", json!(fresh_id));
+    set_value(
+        extras,
+        BuiltinPluginId::AniSkip.id(),
+        "submitter_id",
+        json!(fresh_id),
+    );
     true
 }
 

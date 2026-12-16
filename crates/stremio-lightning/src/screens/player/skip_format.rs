@@ -204,10 +204,11 @@ pub(crate) fn error_text(error: skip::SkipError) -> String {
 }
 
 pub(crate) fn provider_name(extras: &settings::LocalExtras) -> String {
-    let configured = mods::builtin::fields("builtin:aniskip")
+    let aniskip_id = mods::builtin::BuiltinPluginId::AniSkip.id();
+    let configured = mods::builtin::fields(aniskip_id)
         .iter()
         .find(|f| f.key == "provider_name")
-        .map(|f| mods::builtin::value(extras, "builtin:aniskip", f))
+        .map(|f| mods::builtin::value(extras, aniskip_id, f))
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
     if configured.is_empty() {

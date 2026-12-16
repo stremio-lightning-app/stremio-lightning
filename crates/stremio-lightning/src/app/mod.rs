@@ -13,6 +13,7 @@ pub mod local_settings;
 pub mod mask;
 pub mod model;
 pub mod mods_handle;
+mod mods_state;
 pub(crate) mod project;
 pub(crate) mod store;
 
@@ -32,7 +33,7 @@ pub use model::{
     AppModel, AppModelField, AppRuntime, ArmedMod, BoardCatalogRange, BoardData, GridReport,
     SearchCatalogRange, Snapshot,
 };
-pub use mods_handle::{AuthHandle, ModsHandle};
+pub use mods_handle::{AuthHandle, DisarmTimer, ModsEffect, ModsHandle, ModsOutcome};
 
 use store::AppStore;
 
