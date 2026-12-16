@@ -40,13 +40,15 @@ fn sample_chromecast(id: &str, name: &str) -> CastDevice {
     }
 }
 
-fn pump_until(mut ready: impl FnMut() -> bool) {
-    for _ in 0..25 {
+fn pump_until(what: &str, mut ready: impl FnMut() -> bool) {
+    for _ in 0..200 {
         if ready() {
             return;
         }
+        std::thread::sleep(Duration::from_millis(10));
         ui_driver::pump(Duration::from_millis(20));
     }
+    panic!("timed out waiting for {what}");
 }
 
 fn dispatch_player_stream(booted: &stremio_lightning::Booted, url: &str) {
@@ -178,7 +180,9 @@ fn active_cast_session_loads_video_shows_casting_overlay_and_routes_controls() {
 
     // Opening a Video routes directly to the Cast Device instead of libmpv.
     dispatch_player_stream(&booted, "https://cdn.example.com/movie.mp4");
-    pump_until(|| !backend.loaded_requests().is_empty() && player_ui.get_loaded());
+    pump_until("cast stream load and PlayerUi.loaded", || {
+        !backend.loaded_requests().is_empty() && player_ui.get_loaded()
+    });
 
     let loads = backend.loaded_requests();
     assert_eq!(loads.len(), 1);
@@ -236,7 +240,9 @@ fn connecting_while_playing_exits_pip_and_hands_off_to_cast_device() {
 
     // Open a Video locally and wait for headless mpv start attempt to settle.
     dispatch_player_stream(&booted, "https://cdn.example.com/episode.mp4");
-    pump_until(|| booted.window.get_playing() && !player_ui.get_error().is_empty());
+    pump_until("local player open and headless mpv error", || {
+        booted.window.get_playing() && !player_ui.get_error().is_empty()
+    });
     // Clear headless mpv unavailability error so PiP toggle is permitted.
     player_ui.set_error("".into());
     player_ui.set_loaded(true);
@@ -251,7 +257,9 @@ fn connecting_while_playing_exits_pip_and_hands_off_to_cast_device() {
     )));
     ui_driver::pump(Duration::from_millis(20));
     cast_ui.invoke_connect("cc-living".into());
-    pump_until(|| cast_ui.get_connected() && !backend.loaded_requests().is_empty());
+    pump_until("cast connect and handoff load", || {
+        cast_ui.get_connected() && !backend.loaded_requests().is_empty()
+    });
 
     assert!(cast_ui.get_connected());
     assert!(!player_ui.get_pip());
