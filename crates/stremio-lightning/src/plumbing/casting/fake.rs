@@ -1,5 +1,6 @@
 //! In-memory fake [`CastBackend`] for unit and headless Slint integration tests.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use super::{
@@ -22,6 +23,7 @@ struct FakeState {
     mute_calls: Vec<bool>,
     fail_discovery: Option<String>,
     fail_connect: Option<String>,
+    fail_loads: VecDeque<String>,
     auto_connect: bool,
     playback: CastMediaStatus,
 }
@@ -43,6 +45,7 @@ impl Default for FakeState {
             mute_calls: Vec::new(),
             fail_discovery: None,
             fail_connect: None,
+            fail_loads: VecDeque::new(),
             auto_connect: true,
             playback: CastMediaStatus::default(),
         }
@@ -71,6 +74,16 @@ impl FakeCastBackend {
 
     pub fn set_fail_connect(&self, err: Option<String>) {
         self.state.lock().unwrap().fail_connect = err;
+    }
+
+    /// Queues `count` synthetic `CastEvent::LoadFailed` responses on upcoming `load` calls.
+    pub fn set_fail_loads(&self, count: usize, reason: impl Into<String>) {
+        let msg = reason.into();
+        let mut st = self.state.lock().unwrap();
+        st.fail_loads.clear();
+        for _ in 0..count {
+            st.fail_loads.push_back(msg.clone());
+        }
     }
 
     pub fn emit(&self, event: CastEvent) {
@@ -170,18 +183,24 @@ impl CastBackend for FakeCastBackend {
     }
 
     fn load(&self, req: CastLoadRequest) -> Result<(), String> {
-        let (sink, status) = {
+        let (sink, event) = {
             let mut st = self.state.lock().unwrap();
             let start = req.start_time.max(0.0);
             st.loaded_requests.push(req);
-            st.playback.loaded = true;
-            st.playback.state = CastPlaybackState::Playing;
-            st.playback.time = start;
-            st.playback.duration = 120.0;
-            (st.sink.clone(), st.playback.clone())
+            if let Some(reason) = st.fail_loads.pop_front() {
+                st.playback.loaded = false;
+                st.playback.state = CastPlaybackState::Idle;
+                (st.sink.clone(), CastEvent::LoadFailed { reason })
+            } else {
+                st.playback.loaded = true;
+                st.playback.state = CastPlaybackState::Playing;
+                st.playback.time = start;
+                st.playback.duration = 120.0;
+                (st.sink.clone(), CastEvent::MediaStatus(st.playback.clone()))
+            }
         };
         if let Some(cb) = sink {
-            cb(CastEvent::MediaStatus(status));
+            cb(event);
         }
         Ok(())
     }

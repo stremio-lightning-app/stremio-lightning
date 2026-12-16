@@ -1,11 +1,16 @@
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::fake::FakeCastBackend;
+use super::transcode::{
+    self, MetadataDecision, PlaybackRoute, ProbeInfo, ProbeOutcome, StreamProber,
+};
 use super::{lan, wire, wire_media};
 use super::{
     CastDevice, CastEvent, CastLoadRequest, CastPlaybackState, CastProtocol, CastService,
-    DEFAULT_RECEIVER_APP_ID,
+    StreamMetadata, DEFAULT_RECEIVER_APP_ID,
 };
 
 fn sample_device(id: &str, name: &str) -> CastDevice {
@@ -16,6 +21,49 @@ fn sample_device(id: &str, name: &str) -> CastDevice {
         host: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42)),
         port: 8009,
         protocol: CastProtocol::Chromecast,
+    }
+}
+
+fn load_req(url: &str) -> CastLoadRequest {
+    CastLoadRequest {
+        url: url.to_owned(),
+        title: "Test Movie".to_owned(),
+        poster_url: None,
+        content_type: wire_media::guess_content_type(url).to_owned(),
+        start_time: 15.0,
+        metadata: StreamMetadata::default(),
+        server_base_url: Some("http://127.0.0.1:11470/".to_owned()),
+    }
+}
+
+struct FakeProber {
+    reachable: bool,
+    outcome: Mutex<ProbeOutcome>,
+    probe_calls: AtomicUsize,
+}
+
+impl FakeProber {
+    fn new(reachable: bool, outcome: ProbeOutcome) -> Arc<Self> {
+        Arc::new(Self {
+            reachable,
+            outcome: Mutex::new(outcome),
+            probe_calls: AtomicUsize::new(0),
+        })
+    }
+
+    fn probe_calls(&self) -> usize {
+        self.probe_calls.load(Ordering::Acquire)
+    }
+}
+
+impl StreamProber for FakeProber {
+    fn probe(&self, _server_base_url: &str, _media_url: &str) -> ProbeOutcome {
+        self.probe_calls.fetch_add(1, Ordering::AcqRel);
+        self.outcome.lock().unwrap().clone()
+    }
+
+    fn is_server_reachable(&self, _server_base_url: &str) -> bool {
+        self.reachable
     }
 }
 
@@ -64,7 +112,6 @@ fn lan_rewrite_replaces_loopback_and_preserves_external_urls() {
         lan::rewrite_stream_url_with("http://[::1]:11470/video.mp4", lan_ip),
         "http://192.168.1.10:11470/video.mp4"
     );
-    // Already-reachable HTTP/HTTPS URLs pass through untouched.
     assert_eq!(
         lan::rewrite_stream_url_with("https://cdn.example.com/movie.mp4", lan_ip),
         "https://cdn.example.com/movie.mp4"
@@ -85,15 +132,11 @@ fn parse_network_info_skips_loopback_and_link_local() {
 }
 
 #[test]
-fn media_status_and_load_wire_helpers_work() {
-    let req = CastLoadRequest {
-        url: "https://cdn.example.com/film.m3u8".to_owned(),
-        title: "Sample Film".to_owned(),
-        poster_url: Some("https://cdn.example.com/bg.jpg".to_owned()),
-        content_type: wire_media::guess_content_type("https://cdn.example.com/film.m3u8")
-            .to_owned(),
-        start_time: 42.5,
-    };
+fn media_status_load_and_error_wire_helpers_work() {
+    let mut req = load_req("https://cdn.example.com/film.m3u8");
+    req.title = "Sample Film".to_owned();
+    req.poster_url = Some("https://cdn.example.com/bg.jpg".to_owned());
+    req.start_time = 42.5;
     assert_eq!(req.content_type, "application/x-mpegurl");
     let msg = wire_media::load_msg("web-9", 3, &req);
     assert_eq!(msg.namespace, wire_media::NS_MEDIA);
@@ -115,6 +158,128 @@ fn media_status_and_load_wire_helpers_work() {
     assert_eq!(parsed.status.state, CastPlaybackState::Playing);
     assert!((parsed.status.time - 55.25).abs() < 0.01);
     assert!((parsed.status.duration - 3600.0).abs() < 0.01);
+    assert!(wire_media::parse_media_load_error(status_json).is_none());
+
+    let load_failed = r#"{"type": "LOAD_FAILED", "detailedErrorCode": 104}"#;
+    assert!(wire_media::parse_media_load_error(load_failed)
+        .unwrap()
+        .contains("104"));
+    assert!(wire_media::parse_media_load_error(r#"{"type": "INVALID_REQUEST"}"#).is_some());
+    let idle_err = r#"{
+        "type": "MEDIA_STATUS",
+        "status": [{"mediaSessionId": 12, "playerState": "IDLE", "idleReason": "ERROR"}]
+    }"#;
+    assert!(wire_media::parse_media_load_error(idle_err).is_some());
+}
+
+#[test]
+fn transcode_decision_matrix_classifies_metadata_and_codecs() {
+    let empty = StreamMetadata::default();
+    assert_eq!(
+        transcode::classify_metadata("https://cdn.example.com/video.mp4", &empty),
+        MetadataDecision::DirectPlay
+    );
+    assert_eq!(
+        transcode::classify_metadata("https://cdn.example.com/video.webm", &empty),
+        MetadataDecision::DirectPlay
+    );
+    assert_eq!(
+        transcode::classify_metadata("https://cdn.example.com/master.m3u8", &empty),
+        MetadataDecision::DirectPlay
+    );
+    assert_eq!(
+        transcode::classify_metadata("https://cdn.example.com/video.mkv", &empty),
+        MetadataDecision::Transcode
+    );
+    assert_eq!(
+        transcode::classify_metadata("http://127.0.0.1:11470/abcdef/0", &empty),
+        MetadataDecision::Unknown
+    );
+
+    let mkv_meta = StreamMetadata {
+        filename: Some("Movie.2025.1080p.WEB-DL.mkv".to_owned()),
+        ..Default::default()
+    };
+    assert_eq!(
+        transcode::classify_metadata("http://127.0.0.1:11470/abcdef/0", &mkv_meta),
+        MetadataDecision::Transcode
+    );
+
+    for hint in ["DDP5.1", "AC3", "EAC3", "DTS-HD", "TrueHD", "x265", "HEVC"] {
+        let meta = StreamMetadata {
+            filename: Some(format!("Movie.1080p.{hint}.mp4")),
+            ..Default::default()
+        };
+        assert_eq!(
+            transcode::classify_metadata("https://cdn.example.com/video.mp4", &meta),
+            MetadataDecision::Transcode,
+            "expected transcode for codec hint {hint}"
+        );
+    }
+}
+
+#[test]
+fn probe_json_classification_handles_stream_server_and_ffprobe_shapes() {
+    let mp4_h264_aac = r#"{
+        "format": {"name": "mov,mp4,m4a,3gp,3g2,mj2"},
+        "streams": [
+            {"track": "video", "codec": "h264"},
+            {"track": "audio", "codec": "aac"}
+        ]
+    }"#;
+    let info = transcode::parse_probe_json(mp4_h264_aac).expect("parsed");
+    assert_eq!(transcode::classify_probe(&info), PlaybackRoute::DirectPlay);
+
+    let webm_vp9_mp3 = r#"{
+        "format": {"name": "matroska,webm"},
+        "streams": [
+            {"track": "video", "codec": "vp9"},
+            {"track": "audio", "codec": "mp3"}
+        ]
+    }"#;
+    let info = transcode::parse_probe_json(webm_vp9_mp3).expect("parsed");
+    assert_eq!(transcode::classify_probe(&info), PlaybackRoute::DirectPlay);
+
+    let mkv_h264_aac = r#"{
+        "format": {"name": "matroska,webm"},
+        "streams": [
+            {"track": "video", "codec": "h264"},
+            {"track": "audio", "codec": "aac"}
+        ]
+    }"#;
+    let info = transcode::parse_probe_json(mkv_h264_aac).expect("parsed");
+    assert_eq!(transcode::classify_probe(&info), PlaybackRoute::Transcode);
+
+    for bad_audio in ["ac3", "eac3", "dts"] {
+        let ffprobe_shape = format!(
+            r#"{{
+                "format": {{"format_name": "mov,mp4,m4a,3gp,3g2,mj2"}},
+                "streams": [
+                    {{"codec_type": "video", "codec_name": "h264"}},
+                    {{"codec_type": "audio", "codec_name": "{bad_audio}"}}
+                ]
+            }}"#
+        );
+        let info = transcode::parse_probe_json(&ffprobe_shape).expect("parsed");
+        assert_eq!(
+            transcode::classify_probe(&info),
+            PlaybackRoute::Transcode,
+            "expected transcode for audio codec {bad_audio}"
+        );
+    }
+}
+
+#[test]
+fn hlsv2_url_builder_rewrites_server_to_lan_ip() {
+    let lan_ip = Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)));
+    let url = transcode::build_hlsv2_url_with(
+        "http://127.0.0.1:11470/",
+        "http://127.0.0.1:11470/abcdef/0",
+        lan_ip,
+    )
+    .expect("hlsv2 url");
+    assert!(url.starts_with("http://192.168.1.10:11470/hlsv2/"));
+    assert!(url.contains("/master.m3u8?mediaURL=http%3A%2F%2F127.0.0.1%3A11470%2Fabcdef%2F0"));
 }
 
 #[test]
@@ -173,14 +338,12 @@ fn connect_load_transport_and_disconnect_flow() {
     svc.connect("cc-2");
     assert!(svc.is_connected());
 
-    svc.load_media(CastLoadRequest {
-        url: "https://example.com/video.mp4".to_owned(),
-        title: "Test Movie".to_owned(),
-        poster_url: None,
-        content_type: "video/mp4".to_owned(),
-        start_time: 15.0,
-    });
+    svc.load_media(load_req("https://example.com/video.mp4"));
     assert_eq!(backend.loaded_requests().len(), 1);
+    assert_eq!(
+        backend.loaded_requests()[0].url,
+        "https://example.com/video.mp4"
+    );
     assert_eq!(svc.state().playback.state, CastPlaybackState::Playing);
     assert!((svc.state().playback.time - 15.0).abs() < 0.01);
 
@@ -207,6 +370,87 @@ fn connect_load_transport_and_disconnect_flow() {
     assert_eq!(backend.disconnect_calls(), 1);
     assert!(!svc.is_connected());
     assert!(!svc.state().playback.loaded);
+}
+
+#[test]
+fn probe_and_metadata_route_incompatible_streams_through_hlsv2() {
+    let backend = FakeCastBackend::new();
+    let prober = FakeProber::new(
+        true,
+        ProbeOutcome::Probed(ProbeInfo {
+            container: Some("mov,mp4,m4a,3gp,3g2,mj2".to_owned()),
+            video_codecs: vec!["h264".to_owned()],
+            audio_codecs: vec!["ac3".to_owned()],
+        }),
+    );
+    let svc = CastService::with_prober(backend.clone(), prober.clone(), Duration::from_secs(30));
+    svc.acquire_discovery();
+    backend.emit(CastEvent::DeviceFound(sample_device("cc-4", "Office TV")));
+    svc.connect("cc-4");
+
+    // Compatible MP4 skips /probe and /hlsv2.
+    svc.load_media(load_req("https://cdn.example.com/direct.mp4"));
+    assert_eq!(prober.probe_calls(), 0);
+    assert_eq!(
+        backend.loaded_requests()[0].url,
+        "https://cdn.example.com/direct.mp4"
+    );
+
+    // Extensionless URL triggers /probe; AC3 audio routes via /hlsv2.
+    svc.load_media(load_req("http://127.0.0.1:11470/abcdef/0"));
+    assert_eq!(prober.probe_calls(), 1);
+    let probed_load = &backend.loaded_requests()[1];
+    assert!(probed_load.url.contains("/hlsv2/"));
+    assert!(probed_load.url.contains("/master.m3u8?mediaURL="));
+    assert_eq!(probed_load.content_type, transcode::HLS_CONTENT_TYPE);
+}
+
+#[test]
+fn direct_play_load_error_retries_once_via_hlsv2_before_surfacing_error() {
+    let backend = FakeCastBackend::new();
+    let prober = FakeProber::new(true, ProbeOutcome::Unavailable);
+    let svc = CastService::with_prober(backend.clone(), prober, Duration::from_secs(30));
+    svc.acquire_discovery();
+    backend.emit(CastEvent::DeviceFound(sample_device("cc-5", "Living TV")));
+    svc.connect("cc-5");
+
+    // Single direct-play failure succeeds on automatic /hlsv2 retry.
+    backend.set_fail_loads(1, "Cast Device failed to load media (code 104).");
+    svc.load_media(load_req("https://cdn.example.com/movie.mp4"));
+    let loads = backend.loaded_requests();
+    assert_eq!(loads.len(), 2);
+    assert_eq!(loads[0].url, "https://cdn.example.com/movie.mp4");
+    assert!(loads[1].url.contains("/hlsv2/"));
+    assert_eq!(loads[1].content_type, transcode::HLS_CONTENT_TYPE);
+    assert_eq!(svc.state().playback.state, CastPlaybackState::Playing);
+    assert!(svc.state().error.is_none());
+
+    // Failure on both direct-play and /hlsv2 retry surfaces the error without looping.
+    backend.set_fail_loads(2, "Cast Device failed to load media (code 104).");
+    svc.load_media(load_req("https://cdn.example.com/broken.mp4"));
+    let loads = backend.loaded_requests();
+    assert_eq!(loads.len(), 4);
+    assert!(loads[3].url.contains("/hlsv2/"));
+    assert_eq!(svc.state().playback.state, CastPlaybackState::Idle);
+    assert_eq!(
+        svc.state().error.as_deref(),
+        Some("Cast Device failed to load media (code 104).")
+    );
+}
+
+#[test]
+fn offline_stream_server_reports_clear_error_when_transcoding_is_required() {
+    let backend = FakeCastBackend::new();
+    let prober = FakeProber::new(false, ProbeOutcome::ServerOffline("refused".to_owned()));
+    let svc = CastService::with_prober(backend.clone(), prober, Duration::from_secs(30));
+    svc.acquire_discovery();
+    backend.emit(CastEvent::DeviceFound(sample_device("cc-6", "Lounge TV")));
+    svc.connect("cc-6");
+
+    svc.load_media(load_req("https://cdn.example.com/movie.mkv"));
+    assert!(backend.loaded_requests().is_empty());
+    let err = svc.state().error.expect("offline error");
+    assert!(err.contains("stream-server is offline"));
 }
 
 #[test]

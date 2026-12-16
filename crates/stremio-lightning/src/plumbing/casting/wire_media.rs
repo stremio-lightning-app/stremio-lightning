@@ -165,6 +165,29 @@ pub struct ParsedMediaStatus {
     pub status: CastMediaStatus,
 }
 
+/// Detects media load/playback errors (`LOAD_FAILED`, `INVALID_REQUEST`, or `MEDIA_STATUS`
+/// with `idleReason: "ERROR"`) on the Cast media namespace.
+pub fn parse_media_load_error(payload_utf8: &str) -> Option<String> {
+    let val: Value = serde_json::from_str(payload_utf8).ok()?;
+    match val.get("type")?.as_str()? {
+        "LOAD_FAILED" => {
+            if let Some(code) = val.get("detailedErrorCode").and_then(Value::as_i64) {
+                Some(format!("Cast Device failed to load media (code {code})."))
+            } else {
+                Some("Cast Device failed to load media.".to_owned())
+            }
+        }
+        "INVALID_REQUEST" => Some("Cast Device rejected the media load request.".to_owned()),
+        "MEDIA_STATUS" => {
+            let entry = val.get("status")?.as_array()?.first()?;
+            let idle = entry.get("playerState").and_then(Value::as_str) == Some("IDLE");
+            let err_reason = entry.get("idleReason").and_then(Value::as_str) == Some("ERROR");
+            (idle && err_reason).then(|| "Cast Device reported a media playback error.".to_owned())
+        }
+        _ => None,
+    }
+}
+
 /// Parses the first active entry of a `MEDIA_STATUS` JSON payload.
 pub fn parse_media_status(
     payload_utf8: &str,

@@ -7,6 +7,8 @@ mod chromecast_tls;
 pub mod fake;
 pub mod lan;
 mod playback;
+mod probe;
+pub mod transcode;
 pub mod types;
 pub mod wire;
 pub mod wire_media;
@@ -15,19 +17,25 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use playback::ActiveLoad;
+use transcode::{HttpStreamProber, StreamProber};
+
+pub use transcode::StreamMetadata;
 pub use types::{
     CastBackend, CastDevice, CastEvent, CastLoadRequest, CastMediaStatus, CastPlaybackState,
     CastProtocol, CastState, EventSink, StateListener, DEFAULT_RECEIVER_APP_ID, WARM_CACHE_TTL,
 };
 
 pub(super) struct Inner {
-    scanning: bool,
+    pub(super) scanning: bool,
     discovery_leases: usize,
     last_scan_stopped: Option<Instant>,
-    devices: BTreeMap<String, CastDevice>,
-    connecting_device_id: Option<String>,
+    pub(super) devices: BTreeMap<String, CastDevice>,
+    pub(super) connecting_device_id: Option<String>,
     pub(super) connected_device: Option<CastDevice>,
     pub(super) playback: CastMediaStatus,
+    pub(super) active_load: Option<ActiveLoad>,
+    pub(super) load_seq: u64,
     pub(super) error: Option<String>,
     listener: Option<StateListener>,
 }
@@ -42,6 +50,8 @@ impl Inner {
             connecting_device_id: None,
             connected_device: None,
             playback: CastMediaStatus::default(),
+            active_load: None,
+            load_seq: 0,
             error: None,
             listener: None,
         }
@@ -69,6 +79,7 @@ impl Inner {
 /// Slint-free casting coordinator owning on-demand discovery leases and Cast Session state.
 pub struct CastService {
     pub(super) backend: Arc<dyn CastBackend>,
+    pub(super) prober: Arc<dyn StreamProber>,
     pub(super) inner: Arc<Mutex<Inner>>,
     warm_ttl: Duration,
 }
@@ -79,14 +90,27 @@ impl CastService {
     }
 
     pub fn with_warm_ttl(backend: Arc<dyn CastBackend>, warm_ttl: Duration) -> Arc<Self> {
+        Self::with_prober(backend, Arc::new(HttpStreamProber), warm_ttl)
+    }
+
+    pub fn with_prober(
+        backend: Arc<dyn CastBackend>,
+        prober: Arc<dyn StreamProber>,
+        warm_ttl: Duration,
+    ) -> Arc<Self> {
         let inner = Arc::new(Mutex::new(Inner::new()));
         let service = Arc::new(Self {
             backend: backend.clone(),
-            inner: inner.clone(),
+            prober,
+            inner,
             warm_ttl,
         });
-        let sink_inner = inner;
-        backend.set_event_sink(Arc::new(move |event| handle_event(&sink_inner, event)));
+        let weak = Arc::downgrade(&service);
+        backend.set_event_sink(Arc::new(move |event| {
+            if let Some(svc) = weak.upgrade() {
+                svc.handle_event(event);
+            }
+        }));
         service
     }
 
@@ -214,6 +238,8 @@ impl CastService {
             inner.connecting_device_id = None;
             inner.connected_device = None;
             inner.playback = CastMediaStatus::default();
+            inner.active_load = None;
+            inner.load_seq = inner.load_seq.wrapping_add(1);
             inner.error = None;
             active
         };
@@ -231,57 +257,6 @@ impl CastService {
         if let Some(cb) = listener {
             cb(state);
         }
-    }
-}
-
-fn handle_event(inner: &Arc<Mutex<Inner>>, event: CastEvent) {
-    let (state, listener) = {
-        let mut guard = inner.lock().unwrap();
-        match event {
-            CastEvent::DeviceFound(dev) => {
-                guard.devices.insert(dev.id.clone(), dev);
-            }
-            CastEvent::DeviceLost(id) => {
-                if guard.connected_device.as_ref().map(|d| d.id.as_str()) != Some(id.as_str()) {
-                    guard.devices.remove(&id);
-                }
-            }
-            CastEvent::Connected { device_id } => {
-                if let Some(dev) = guard.devices.get(&device_id).cloned() {
-                    guard.connected_device = Some(dev);
-                }
-                guard.connecting_device_id = None;
-                guard.error = None;
-            }
-            CastEvent::Disconnected { device_id, reason } => {
-                if guard.connected_device.as_ref().map(|d| d.id.as_str())
-                    == Some(device_id.as_str())
-                    || guard.connecting_device_id.as_deref() == Some(device_id.as_str())
-                {
-                    guard.connected_device = None;
-                    guard.connecting_device_id = None;
-                    guard.playback = CastMediaStatus::default();
-                }
-                if let Some(msg) = reason {
-                    guard.error = Some(msg);
-                }
-            }
-            CastEvent::MediaStatus(status) => {
-                guard.playback = status;
-            }
-            CastEvent::VolumeChanged { volume, muted } => {
-                guard.playback.volume = volume;
-                guard.playback.muted = muted;
-            }
-            CastEvent::Error(msg) => {
-                guard.connecting_device_id = None;
-                guard.error = Some(msg);
-            }
-        }
-        (guard.snapshot(), guard.listener.clone())
-    };
-    if let Some(cb) = listener {
-        cb(state);
     }
 }
 
