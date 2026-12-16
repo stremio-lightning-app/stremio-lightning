@@ -20,6 +20,7 @@ pub(crate) mod gamepad;
 pub(crate) mod pip;
 pub(crate) mod pip_drag;
 pub(crate) mod pip_linux;
+pub(crate) mod player_session;
 pub(crate) mod shortcuts;
 pub(crate) mod theme_apply;
 pub(crate) mod tray;

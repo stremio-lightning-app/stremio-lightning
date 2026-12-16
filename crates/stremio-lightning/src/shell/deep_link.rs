@@ -11,7 +11,6 @@ use url::Url;
 
 use crate::plumbing::deep_link::{self, DeepLink};
 use crate::plumbing::logs;
-use crate::screens::player::SubtitleChoice;
 use crate::screens::{addons, details, search};
 use crate::shell::tray;
 use crate::shell::wiring::Wiring;
@@ -192,8 +191,7 @@ fn load_subtitle_file(window: &MainWindow, wiring: &Wiring, path: &Path) {
         .unwrap_or("External subtitles");
     match wiring.video.add_subtitles(target, title, "Local") {
         Ok(()) => {
-            *wiring.subtitle_auto.lock().unwrap() = true;
-            *wiring.subtitle_choice.lock().unwrap() = SubtitleChoice::picked("Local", true);
+            wiring.player_session.mark_external_subtitle_loaded();
             wiring.say(&format!("Loaded subtitles: {title}"));
         }
         Err(err) => {

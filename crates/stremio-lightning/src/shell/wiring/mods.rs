@@ -87,7 +87,7 @@ impl Wiring {
     }
 
     fn set_skip_submit_button(&self, shown: bool) {
-        *self.skip_submit.lock().unwrap() = shown;
+        self.player_session.set_skip_submit_shown(shown);
         if let Some(window) = self.window.upgrade() {
             window.global::<PlayerUi>().set_skip_submit(shown);
         }

@@ -85,9 +85,7 @@ impl Wiring {
             MediaCommand::Next => self.player_play_next(),
             MediaCommand::Previous => {
                 let status = self.video.status();
-                let current_time = status
-                    .time
-                    .unwrap_or_else(|| self.playback.lock().unwrap().time);
+                let current_time = status.time.unwrap_or_else(|| self.player_session.time());
                 match resolve_previous_action(current_time, data.has_previous, is_seekable(&status))
                 {
                     PreviousAction::Restart => self.player_seek(0.0),

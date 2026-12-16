@@ -1,6 +1,6 @@
 //! AniSkip timing panel, submission, and voting callbacks.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -15,8 +15,14 @@ use crate::{MainWindow, PlayerUi};
 
 impl Wiring {
     fn current_playhead_for(&self, target_video: Option<&str>) -> f64 {
-        if self.skip.lock().unwrap().is_for(target_video) {
-            self.playback.lock().unwrap().time
+        if self
+            .player_session
+            .skip()
+            .lock()
+            .unwrap()
+            .is_for(target_video)
+        {
+            self.player_session.time()
         } else {
             self.video.status().time.unwrap_or_default()
         }
@@ -29,7 +35,8 @@ impl Wiring {
         let target_video = self.skip_target().map(|(v, ..)| v);
         let playhead = self.current_playhead_for(target_video.as_deref());
         let panel = self
-            .skip
+            .player_session
+            .skip()
             .lock()
             .unwrap()
             .open_panel(target_video.as_deref(), playhead);
@@ -38,7 +45,7 @@ impl Wiring {
     }
 
     fn ask_skip_rates(&self) {
-        let duration = self.playback.lock().unwrap().duration;
+        let duration = self.player_session.duration();
         if duration <= 0.0 {
             return;
         }
@@ -47,13 +54,11 @@ impl Wiring {
         };
         let length = duration.round() as u64;
         let skip_wanted = self.app.local_settings().read().skip_intros;
-        let generation = self.skip.lock().unwrap().generation;
-        let (playback, skip, weak, logs_h, client) = (
-            self.playback.clone(),
-            self.skip.clone(),
+        let generation = self.player_session.skip().lock().unwrap().generation;
+        let (session, weak, logs_h) = (
+            self.player_session.clone(),
             self.window.clone(),
             self.app.logs().clone(),
-            self.skip_client.clone(),
         );
         self.handle.spawn(async move {
             let key = skip::EpisodeKey {
@@ -62,30 +67,22 @@ impl Wiring {
                 episode,
                 duration,
             };
-            let found = client.rates(&key).await;
-            if !skip
-                .lock()
-                .unwrap()
-                .accept_rates(generation, &video, length, false, found.clone())
-            {
+            let found = session.skip_client().rates(&key).await;
+            if !session.skip().lock().unwrap().accept_rates(
+                generation,
+                &video,
+                length,
+                false,
+                found.clone(),
+            ) {
                 return;
             }
-            let (playhead, duration_now) = {
-                let p = playback.lock().unwrap();
-                (p.time, p.duration)
-            };
+            let (playhead, duration_now) = session.time_and_duration();
             let msg = format!("The timing panel asked again: {} row(s)", found.len());
             logs_h.record(logs::Source::App, "Skip", logs::Level::Debug, msg);
             let _ = weak.upgrade_in_event_loop(move |window| {
-                sync_skip_overlay(
-                    &window,
-                    &skip,
-                    &playback,
-                    generation,
-                    duration_now,
-                    skip_wanted,
-                );
-                apply_fetched_skip(&window, &skip, &found, playhead);
+                sync_skip_overlay(&window, &session, generation, duration_now, skip_wanted);
+                apply_fetched_skip(&window, session.skip(), &found, playhead);
             });
         });
     }
@@ -96,11 +93,11 @@ impl Wiring {
         };
         let target_video = self.skip_target().map(|(v, ..)| v);
         let playhead = self.current_playhead_for(target_video.as_deref());
-        let panel = self
-            .skip
-            .lock()
-            .unwrap()
-            .pick_kind(&kind, target_video.as_deref(), playhead);
+        let panel = self.player_session.skip().lock().unwrap().pick_kind(
+            &kind,
+            target_video.as_deref(),
+            playhead,
+        );
         apply_skip_panel(&window, &panel);
     }
 
@@ -108,7 +105,7 @@ impl Wiring {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        let duration = self.playback.lock().unwrap().duration;
+        let duration = self.player_session.duration();
         let ui = window.global::<PlayerUi>();
         let validated = match validate_submission(&kind, &start, &end, duration) {
             Ok(v) => v,
@@ -135,49 +132,47 @@ impl Wiring {
             return;
         };
         ui.set_skip_notice("Sending…".into());
-        let (logs_h, playback, skip, weak, client) = (
+        let (logs_h, session, weak) = (
             self.app.logs().clone(),
-            self.playback.clone(),
-            self.skip.clone(),
+            self.player_session.clone(),
             self.window.clone(),
-            self.skip_client.clone(),
         );
         let (generation, cache_dur) = {
-            let s = skip.lock().unwrap();
+            let s = session.skip().lock().unwrap();
             (s.generation, s.length.map(|l| l as f64))
         };
         self.handle.spawn(async move {
-            let ep = skip::EpisodeKey {
-                meta_id: &meta_id,
-                season,
-                episode,
-                duration: validated.length,
-            };
             let sub = skip::Submission {
-                episode: ep,
+                episode: skip::EpisodeKey {
+                    meta_id: &meta_id,
+                    season,
+                    episode,
+                    duration: validated.length,
+                },
                 kind: validated.kind,
                 start: validated.start,
                 end: validated.end,
                 provider: &provider,
                 submitter: &submitter,
             };
-            match client.submit(&sub, cache_dur).await {
+            match session.skip_client().submit(&sub, cache_dur).await {
                 Ok(rate) => {
                     let msg = format!(
                         "AniSkip keeps {:.1}-{:.1} as {}",
                         validated.start, validated.end, rate.id
                     );
                     logs_h.record(logs::Source::App, "Skip", logs::Level::Info, msg);
-                    let Some((new_gen, rows)) = skip
+                    let Some((new_gen, rows)) = session
+                        .skip()
                         .lock()
                         .unwrap()
                         .insert_submitted(generation, &video, length_key, rate)
                     else {
                         return;
                     };
-                    let dur_now = playback.lock().map(|p| p.duration).unwrap_or_default();
+                    let dur_now = session.duration();
                     let _ = weak.upgrade_in_event_loop(move |window| {
-                        sync_skip_overlay(&window, &skip, &playback, new_gen, dur_now, skip_wanted);
+                        sync_skip_overlay(&window, &session, new_gen, dur_now, skip_wanted);
                         let ui = window.global::<PlayerUi>();
                         ui.set_skip_rows(to_slint_rows(&rows));
                         ui.set_skip_notice("Sent. Thank you.".into());
@@ -186,7 +181,7 @@ impl Wiring {
                 Err(err) => report_skip_error(
                     &logs_h,
                     &weak,
-                    &skip,
+                    session.skip(),
                     generation,
                     "AniSkip refused a timing",
                     err,
@@ -202,34 +197,41 @@ impl Wiring {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        let ui = window.global::<PlayerUi>();
-        ui.set_skip_notice("Sending…".into());
-        let (logs_h, weak, skip, skip_client) = (
+        window
+            .global::<PlayerUi>()
+            .set_skip_notice("Sending…".into());
+        let (logs_h, weak, session) = (
             self.app.logs().clone(),
             self.window.clone(),
-            self.skip.clone(),
-            self.skip_client.clone(),
+            self.player_session.clone(),
         );
-        let generation = skip.lock().unwrap().generation;
+        let generation = session.skip().lock().unwrap().generation;
         self.handle.spawn(async move {
-            match skip_client.vote(&id, up).await {
+            match session.skip_client().vote(&id, up).await {
                 Ok(()) => {
+                    let verb = if up { "Upvoted" } else { "Downvoted" };
                     logs_h.record(
                         logs::Source::App,
                         "Skip",
                         logs::Level::Info,
-                        format!("{} {id}", if up { "Upvoted" } else { "Downvoted" }),
+                        format!("{verb} {id}"),
                     );
                     let _ = weak.upgrade_in_event_loop(move |window| {
-                        if skip.lock().unwrap().generation == generation {
-                            let ui = window.global::<PlayerUi>();
-                            ui.set_skip_notice("Thanks for the vote.".into());
+                        if session.skip().lock().unwrap().generation == generation {
+                            window
+                                .global::<PlayerUi>()
+                                .set_skip_notice("Thanks for the vote.".into());
                         }
                     });
                 }
-                Err(err) => {
-                    report_skip_error(&logs_h, &weak, &skip, generation, "A vote was refused", err);
-                }
+                Err(err) => report_skip_error(
+                    &logs_h,
+                    &weak,
+                    session.skip(),
+                    generation,
+                    "A vote was refused",
+                    err,
+                ),
             }
         });
     }
@@ -238,7 +240,7 @@ impl Wiring {
 fn report_skip_error(
     logs_h: &logs::Logs,
     weak: &slint::Weak<MainWindow>,
-    skip: &std::sync::Arc<Mutex<SkipSession>>,
+    skip: &Arc<Mutex<SkipSession>>,
     generation: u64,
     prefix: &str,
     err: skip::SkipError,
@@ -250,7 +252,7 @@ fn report_skip_error(
         logs::Level::Error,
         format!("{prefix}: {why}"),
     );
-    let skip = std::sync::Arc::clone(skip);
+    let skip = Arc::clone(skip);
     let _ = weak.upgrade_in_event_loop(move |window| {
         if skip.lock().unwrap().generation == generation {
             window.global::<PlayerUi>().set_skip_notice(why.into());
@@ -290,8 +292,10 @@ pub(super) fn apply_fetched_skip(
     playhead: f64,
 ) {
     let ui = window.global::<PlayerUi>();
-    let start = ui.get_skip_start().to_string();
-    let end = ui.get_skip_end().to_string();
+    let (start, end) = (
+        ui.get_skip_start().to_string(),
+        ui.get_skip_end().to_string(),
+    );
     let panel = skip
         .lock()
         .unwrap()

@@ -30,20 +30,15 @@ mod update;
 mod viewport;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use slint::{ComponentHandle, Timer, Weak};
 
 use crate::app::{ActiveScreen, App, ScreenMask};
 use crate::plumbing::media_controls::MediaControlsService;
-use crate::plumbing::skip;
 use crate::plumbing::stream_server::Supervisor;
-use crate::screens::player::skip::SkipSession;
-use crate::screens::player::SubtitleChoice;
 use crate::shell::video_host::VideoPlayer;
 use crate::{MainWindow, ModsUi, PlayerUi};
-
-pub(crate) use player::Playback;
 
 pub(crate) fn show_timed_toast(
     window: &Weak<MainWindow>,
@@ -65,7 +60,6 @@ pub(crate) fn show_timed_toast(
         }
     });
 }
-pub(crate) use player_tracks::ShownTracks;
 
 impl Wiring {
     pub(crate) fn set_software_gl(&self, is_software: bool) {
@@ -110,17 +104,8 @@ pub(crate) struct Wiring {
     pub(crate) handle: tokio::runtime::Handle,
     pub(crate) said: Arc<AtomicU64>,
     pub(crate) dialog_open: Arc<AtomicBool>,
-    pub(crate) player_loaded: Arc<Mutex<String>>,
-    pub(crate) player_attempted: Arc<Mutex<Option<String>>>,
-    pub(crate) playback: Arc<Mutex<Playback>>,
+    pub(crate) player_session: crate::shell::player_session::PlayerSession,
     pub(crate) settle: Arc<Timer>,
-    pub(crate) shown_tracks: Arc<Mutex<ShownTracks>>,
-    pub(crate) subtitle_choice: Arc<Mutex<SubtitleChoice>>,
-    pub(crate) subtitle_auto: Arc<Mutex<bool>>,
-    pub(crate) browsed_language: Arc<Mutex<String>>,
-    pub(crate) skip_client: Arc<skip::SkipClient>,
-    pub(crate) skip: Arc<Mutex<SkipSession>>,
-    pub(crate) skip_submit: Arc<Mutex<bool>>,
     pub(crate) mods_disarm: Arc<Timer>,
     pub(crate) discord: Arc<crate::plumbing::discord::DiscordService>,
     pub(crate) media_controls: Arc<MediaControlsService>,
@@ -153,17 +138,8 @@ impl Wiring {
             handle,
             said: Default::default(),
             dialog_open: Default::default(),
-            player_loaded: Default::default(),
-            player_attempted: Default::default(),
-            playback: Default::default(),
+            player_session: crate::shell::player_session::PlayerSession::new(),
             settle: Default::default(),
-            shown_tracks: Default::default(),
-            subtitle_choice: Default::default(),
-            subtitle_auto: Default::default(),
-            browsed_language: Default::default(),
-            skip_client: Arc::new(skip::SkipClient::new()),
-            skip: Default::default(),
-            skip_submit: Default::default(),
             mods_disarm: Default::default(),
             discord: Arc::new(crate::plumbing::discord::DiscordService::spawn()),
             media_controls,

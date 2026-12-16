@@ -1,34 +1,11 @@
 //! Player Screen playback lifecycle, stream opening, seek/volume/scale, and drawer callbacks.
 
 use slint::ComponentHandle;
-use stremio_core::types::player::VideoScale;
 
 use super::Wiring;
 use crate::plumbing::logs;
-use crate::screens::player::{self, should_open};
+use crate::screens::player;
 use crate::PlayerUi;
-
-/// Where the picture is, as mpv last reported it.
-#[derive(Clone)]
-pub(crate) struct Playback {
-    pub(crate) time: f64,
-    pub(crate) duration: f64,
-    pub(crate) sent_time: f64,
-    pub(crate) paused: Option<bool>,
-    pub(crate) scale: VideoScale,
-}
-
-impl Default for Playback {
-    fn default() -> Self {
-        Self {
-            time: 0.0,
-            duration: 0.0,
-            sent_time: 0.0,
-            paused: None,
-            scale: VideoScale::Contain,
-        }
-    }
-}
 
 impl Wiring {
     pub(crate) fn playback_changed(&self, status: crate::plumbing::player::Status) {
@@ -50,8 +27,24 @@ impl Wiring {
         ui.set_volume(status.volume.unwrap_or_default() as f32);
         ui.set_muted(status.muted.unwrap_or(false));
         ui.set_speed(status.speed.unwrap_or(1.0) as f32);
+        ui.set_subtitles_enabled(status.subtitles.iter().any(|track| track.selected));
+        ui.set_subtitles_size((status.subtitles_scale * 100.0) as f32);
+        ui.set_subtitles_offset((status.subtitles_delay * 1000.0) as f32);
+        ui.set_subtitles_position(self.video.subtitles_vertical_offset() as f32);
 
-        self.sync_tracks_on_tick(&window, &status);
+        let candidates = self.app.player().view().subtitles.clone();
+        let preferred_sub = self.subtitles_language();
+        let iface_lang = self.interface_language();
+        let decision =
+            self.player_session
+                .on_tick(&status, &candidates, &preferred_sub, &iface_lang);
+
+        if let Some(shown) = decision.tracks_changed {
+            self.emit_tracks(&shown);
+        }
+        if let Some(wanted) = decision.auto_select_subtitle {
+            let _ = self.video.select_subtitles(wanted.as_deref());
+        }
 
         if status.error.is_empty() {
             if !self.app.player().playback_error().is_empty() {
@@ -70,35 +63,26 @@ impl Wiring {
             );
         }
 
-        let (time, duration, sent, was_paused) = {
-            let mut playback = self.playback.lock().unwrap();
-            let was_paused = playback.paused;
-            playback.time = status.time.unwrap_or_default();
-            playback.duration = status.duration.unwrap_or_default();
-            playback.paused = status.paused;
-            (
-                playback.time,
-                playback.duration,
-                playback.sent_time,
-                was_paused,
-            )
-        };
-        if status.loaded && status.time.is_some() && (time - sent).abs() >= 1.0 {
-            self.playback.lock().unwrap().sent_time = time;
-            player::time_changed(self.app.runtime(), time, duration, "mpv".to_owned());
+        if decision.report_time {
+            player::time_changed(
+                self.app.runtime(),
+                decision.time,
+                decision.duration,
+                "mpv".to_owned(),
+            );
         }
 
-        self.sync_skip_on_tick(&window, status.loaded, time, duration);
+        self.sync_skip_on_tick(&window, status.loaded, decision.time, decision.duration);
         self.update_discord_playback(&status);
         self.update_media_controls_playback(&status);
 
-        if status.paused.is_some() && status.paused != was_paused {
-            if status.paused == Some(false) {
-                self.focus_playback.clear_focus_pause();
-            }
-            player::paused_changed(self.app.runtime(), status.paused.unwrap_or(false));
+        if decision.clear_focus_pause {
+            self.focus_playback.clear_focus_pause();
         }
-        if status.ended {
+        if let Some(paused) = decision.pause_changed {
+            player::paused_changed(self.app.runtime(), paused);
+        }
+        if decision.ended {
             self.ended();
         }
     }
@@ -119,25 +103,34 @@ impl Wiring {
         self.player_back();
     }
 
-    pub(super) fn player_back(&self) {
+    /// Unified teardown path shared by user-initiated `player_back` and `!data.open` stream sync.
+    fn teardown_player_session(&self, stop_video: bool) {
         self.focus_playback.clear_focus_pause();
         self.player_exit_pip();
-        *self.browsed_language.lock().unwrap() = String::new();
-        self.video.stop();
+        if stop_video {
+            self.video.stop();
+        }
         self.video.show(false);
-        *self.player_loaded.lock().unwrap() = String::new();
-        *self.player_attempted.lock().unwrap() = None;
+        self.player_session.reset_for_close();
         self.app.player().set_playback_error(String::new());
         let upgraded = self.window.upgrade();
-        self.clear_skip(upgraded.as_ref(), true);
+        if let Some(window) = upgraded.as_ref() {
+            super::player_skip::reset_skip_window(window, true);
+        }
         self.clear_discord();
         self.clear_media_controls();
-        if let Some(window) = upgraded {
-            window.global::<PlayerUi>().set_error("".into());
-            window.set_playing(false);
+        if stop_video {
+            if let Some(window) = upgraded {
+                window.global::<PlayerUi>().set_error("".into());
+                window.set_playing(false);
+            }
+            self.app.player().set_season(player::FOLLOW_PLAYING_SEASON);
+            player::unload(self.app.runtime());
         }
-        self.app.player().set_season(player::FOLLOW_PLAYING_SEASON);
-        player::unload(self.app.runtime());
+    }
+
+    pub(super) fn player_back(&self) {
+        self.teardown_player_session(true);
     }
 
     pub(super) fn player_play_pause(&self) {
@@ -156,8 +149,7 @@ impl Wiring {
     pub(super) fn player_seek(&self, time: f32) {
         let time = f64::from(time);
         let _ = self.video.seek(time);
-        let duration = self.playback.lock().unwrap().duration;
-        self.playback.lock().unwrap().sent_time = time;
+        let duration = self.player_session.record_seek(time);
         player::seek(self.app.runtime(), time, duration, "mpv".to_owned());
         self.notify_media_controls_seek(time);
     }
@@ -184,19 +176,9 @@ impl Wiring {
     }
 
     pub(super) fn player_cycle_scale(&self) {
-        let next = match self.playback.lock().unwrap().scale {
-            VideoScale::Contain => VideoScale::Cover,
-            VideoScale::Cover => VideoScale::Fill,
-            VideoScale::Fill => VideoScale::Contain,
-        };
-        self.playback.lock().unwrap().scale = next;
+        let (next, label) = self.player_session.cycle_scale();
         let _ = self.video.set_scale(next);
         player::scale_changed(self.app.runtime(), next);
-        let label = match next {
-            VideoScale::Contain => "contain",
-            VideoScale::Cover => "cover",
-            VideoScale::Fill => "fill",
-        };
         if let Some(window) = self.window.upgrade() {
             window.global::<PlayerUi>().set_scale(label.into());
         }
@@ -206,20 +188,11 @@ impl Wiring {
     pub(crate) fn sync_player_stream(&self) {
         let data = self.app.player().view();
         if !data.open {
-            self.focus_playback.clear_focus_pause();
-            self.player_exit_pip();
-            self.video.show(false);
-            self.clear_discord();
-            self.clear_media_controls();
-            *self.player_attempted.lock().unwrap() = None;
+            self.teardown_player_session(false);
             return;
         }
         self.sync_media_controls_stream(&data);
-        if !should_open(
-            &data.key,
-            &self.player_loaded.lock().unwrap(),
-            self.player_attempted.lock().unwrap().as_deref(),
-        ) {
+        if !self.player_session.should_open_stream(&data.key) {
             return;
         }
         self.focus_playback.clear_focus_pause();
@@ -233,22 +206,11 @@ impl Wiring {
         };
         match self.video.play(&url, data.resume_at) {
             Ok(()) => {
-                *self.player_loaded.lock().unwrap() = data.key.clone();
-                *self.subtitle_auto.lock().unwrap() = false;
-                *self.browsed_language.lock().unwrap() = String::new();
+                let scale =
+                    self.player_session
+                        .begin_stream(data.key.clone(), data.resume_at, data.scale);
                 self.app.player().set_playback_error(String::new());
-                if let Ok(mut playing) = self.playback.lock() {
-                    playing.time = data.resume_at;
-                    playing.duration = 0.0;
-                    playing.sent_time = data.resume_at;
-                    playing.paused = None;
-                    playing.scale = match data.scale {
-                        "cover" => VideoScale::Cover,
-                        "fill" => VideoScale::Fill,
-                        _ => VideoScale::Contain,
-                    };
-                    let _ = self.video.set_scale(playing.scale);
-                }
+                let _ = self.video.set_scale(scale);
                 if let Ok(model) = self.app.runtime().model() {
                     let hints = model
                         .player
@@ -271,7 +233,7 @@ impl Wiring {
                 });
             }
             Err(message) => {
-                *self.player_attempted.lock().unwrap() = Some(data.key.clone());
+                self.player_session.mark_attempted(data.key.clone());
                 self.player_exit_pip();
                 self.clear_media_controls();
                 let _ = self.window.upgrade_in_event_loop(move |window| {
