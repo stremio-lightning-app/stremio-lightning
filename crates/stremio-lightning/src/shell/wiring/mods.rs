@@ -75,7 +75,7 @@ impl Wiring {
             ModsEffect::ApplyVideoEnhancer { disable_shaders } => {
                 self.apply_video_enhancer(disable_shaders);
             }
-            ModsEffect::ClearFocusPause => self.focus_playback.clear_focus_pause(),
+            ModsEffect::ClearFocusPause => self.window_ctrl.clear_focus_pause(),
             ModsEffect::SyncSkipSubmitButton(shown) => self.set_skip_submit_button(shown),
         }
         if let Some(window) = self.window.upgrade() {

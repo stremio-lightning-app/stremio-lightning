@@ -45,7 +45,10 @@ pub(crate) fn is_wayland_window(window: &winit::window::Window) -> bool {
 }
 
 /// Stops the managed stream server, launches a fresh copy of this executable, and quits the loop.
-pub(crate) fn restart_app(server: &Supervisor) -> Result<(), String> {
+pub(crate) fn restart_app(
+    server: &Supervisor,
+    on_before_quit: impl FnOnce(),
+) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("Could not locate executable: {e}"))?;
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let _ = server.stop();
@@ -53,7 +56,7 @@ pub(crate) fn restart_app(server: &Supervisor) -> Result<(), String> {
         let _ = server.start();
         return Err(format!("Could not restart app: {e}"));
     }
-    crate::shell::tray::clear_for_restart();
+    on_before_quit();
     let _ = slint::quit_event_loop();
     Ok(())
 }

@@ -11,11 +11,8 @@ impl Wiring {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        if let Some(hint) = self.pip.toggle(&window, &self.app) {
+        if let Some(hint) = self.window_ctrl.toggle_pip(&window, &self.app) {
             self.say(&hint);
-        }
-        if self.pip.is_active() {
-            self.focus_playback.clear_focus_pause();
         }
     }
 
@@ -23,14 +20,14 @@ impl Wiring {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        self.pip.exit(&window, &self.app);
+        self.window_ctrl.exit_pip(&window, &self.app);
     }
 
     pub(crate) fn player_start_pip_drag(&self) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        self.pip.start_drag(&window);
+        self.window_ctrl.start_pip_drag(&window);
     }
 
     pub(crate) fn set_prefer_x11_for_pip(&self, enabled: bool) {
@@ -47,7 +44,9 @@ impl Wiring {
     }
 
     pub(crate) fn restart_app(&self) {
-        if let Err(err) = crate::shell::pip_linux::restart_app(&self.server) {
+        if let Err(err) = crate::shell::pip_linux::restart_app(&self.server, || {
+            self.window_ctrl.clear_tray_for_exit()
+        }) {
             self.say(&err);
         }
     }

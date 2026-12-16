@@ -40,12 +40,12 @@ impl Wiring {
         match cmd {
             MediaCommand::Raise => {
                 if let Some(window) = self.window.upgrade() {
-                    crate::shell::tray::focus_window(&window);
+                    self.window_ctrl.focus_window(&window);
                 }
                 return;
             }
             MediaCommand::Quit => {
-                crate::shell::tray::clear_for_restart();
+                self.window_ctrl.clear_tray_for_exit();
                 let _ = slint::quit_event_loop();
                 return;
             }
@@ -67,7 +67,7 @@ impl Wiring {
 
         match cmd {
             MediaCommand::Play => {
-                self.focus_playback.clear_focus_pause();
+                self.window_ctrl.clear_focus_pause();
                 let _ = self.video.set_paused(false);
             }
             MediaCommand::Pause => {
@@ -75,7 +75,7 @@ impl Wiring {
             }
             MediaCommand::PlayPause => {
                 if self.video.status().paused.unwrap_or(true) {
-                    self.focus_playback.clear_focus_pause();
+                    self.window_ctrl.clear_focus_pause();
                 }
                 self.player_play_pause();
             }
