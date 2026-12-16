@@ -19,9 +19,9 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.2.0</string>
+  <string>0.2.1</string>
   <key>CFBundleVersion</key>
-  <string>0.2.0</string>
+  <string>0.2.1</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSSupportsAutomaticGraphicsSwitching</key>
@@ -36,13 +36,13 @@
         <string>stremio</string>
         <string>magnet</string>
       </array>
-      <key>NSLocalNetworkUsageDescription</key>
+    </dict>
+  </array>
+  <key>NSLocalNetworkUsageDescription</key>
   <string>Stremio Lightning uses your local network to discover and cast video to Chromecast and DLNA devices.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_googlecast._tcp</string>
-  </array>
-</dict>
   </array>
   <key>CFBundleDocumentTypes</key>
   <array>
