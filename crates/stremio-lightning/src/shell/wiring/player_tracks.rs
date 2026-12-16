@@ -72,7 +72,8 @@ impl Wiring {
     }
 
     fn cast_subtitle_style(&self) -> CastSubtitleStyle {
-        let cfg = self.app.settings().view().player_config;
+        let view = self.app.settings().view();
+        let cfg = &view.player_config;
         CastSubtitleStyle::from_settings(
             cfg.subtitles_size,
             &cfg.subtitles_text_color,

@@ -150,6 +150,7 @@ impl Wiring {
             media_controls,
             cast,
             cast_leases: Default::default(),
+            cast_sync: Default::default(),
             gamepad,
             window_ctrl,
             startup_prefer_x11_for_pip,

@@ -43,7 +43,6 @@ impl Wiring {
             paused: Some(paused),
             volume: Some(pb.volume),
             muted: Some(pb.muted),
-            eof: pb.ended,
             ..Status::default()
         };
 

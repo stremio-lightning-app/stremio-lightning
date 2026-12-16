@@ -97,16 +97,24 @@ impl CastService {
     fn disable_subtitles(&self) {
         let burn_reload = {
             let mut inner = self.inner.lock().unwrap();
-            let Some(active) = inner.active_load.as_mut() else {
-                return;
+            let pos = inner.playback.time.max(0.0);
+            let burn_info = {
+                let Some(active) = inner.active_load.as_mut() else {
+                    return;
+                };
+                active.original_req.subtitle = None;
+                if active.burned_subtitle {
+                    active.burned_subtitle = false;
+                    Some((
+                        active.original_req.clone(),
+                        active.device_host,
+                        active.audio_track.clone(),
+                    ))
+                } else {
+                    None
+                }
             };
-            active.original_req.subtitle = None;
-            if active.burned_subtitle {
-                active.burned_subtitle = false;
-                let pos = inner.playback.time.max(0.0);
-                let req = active.original_req.clone();
-                let host = active.device_host;
-                let audio = active.audio_track.clone();
+            if let Some((req, host, audio)) = burn_info {
                 inner.load_seq = inner.load_seq.wrapping_add(1);
                 inner.playback.state = CastPlaybackState::Buffering;
                 Some((req, host, pos, audio, inner.load_seq))
