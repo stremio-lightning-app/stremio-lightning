@@ -106,30 +106,31 @@ impl Wiring {
         };
         match action.as_str() {
             "play" => {
-                let message = match player::open_for(self.app.runtime(), &id) {
-                    Ok(player::OpenResult::OpenBrowser(url)) => {
-                        links::open(&url);
-                        String::new()
-                    }
-                    Ok(player::OpenResult::ExternalPlayer(plan)) => {
-                        match external_player::open(&plan.launch) {
-                            Ok(()) => {
-                                player::record_external_opened(self.app.runtime(), *plan);
-                                self.say("Stream opened in external player");
-                                String::new()
-                            }
-                            Err(error) => {
-                                self.say(&error);
-                                error
+                let message =
+                    match player::open_for(self.app.runtime(), &id, self.cast.is_connected()) {
+                        Ok(player::OpenResult::OpenBrowser(url)) => {
+                            links::open(&url);
+                            String::new()
+                        }
+                        Ok(player::OpenResult::ExternalPlayer(plan)) => {
+                            match external_player::open(&plan.launch) {
+                                Ok(()) => {
+                                    player::record_external_opened(self.app.runtime(), *plan);
+                                    self.say("Stream opened in external player");
+                                    String::new()
+                                }
+                                Err(error) => {
+                                    self.say(&error);
+                                    error
+                                }
                             }
                         }
-                    }
-                    Ok(player::OpenResult::Loaded) => String::new(),
-                    Err(error) => {
-                        self.say(&error);
-                        format!("Can't play this title: {error}")
-                    }
-                };
+                        Ok(player::OpenResult::Loaded) => String::new(),
+                        Err(error) => {
+                            self.say(&error);
+                            format!("Can't play this title: {error}")
+                        }
+                    };
                 if let Some(window) = self.window.upgrade() {
                     window
                         .global::<crate::DetailsUi>()

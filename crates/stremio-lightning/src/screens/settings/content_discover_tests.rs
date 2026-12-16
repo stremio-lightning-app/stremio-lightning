@@ -215,5 +215,5 @@ fn disabled_stream_addons_excluded_from_loading_and_player_index_matches() {
         .next()
         .unwrap();
     assert_eq!(vis.1.name.as_deref(), Some("4K Clean"));
-    assert!(player::open(&rt, &extras.content, 0).is_err());
+    assert!(player::open(&rt, &extras.content, 0, false).is_err());
 }

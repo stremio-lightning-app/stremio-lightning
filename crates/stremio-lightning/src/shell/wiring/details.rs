@@ -76,7 +76,7 @@ impl Wiring {
     }
 
     pub(super) fn watch_episode(&self, video_id: String) {
-        match player::open_video(self.app.runtime(), &video_id) {
+        match player::open_video(self.app.runtime(), &video_id, self.cast.is_connected()) {
             Ok(player::VideoOpen::Opened) => {
                 if let Some(window) = self.window.upgrade() {
                     window.global::<DetailsUi>().set_play_message("".into());
@@ -183,7 +183,12 @@ impl Wiring {
     pub(super) fn play_stream(&self, index: i32) {
         let index = usize::try_from(index).unwrap_or(usize::MAX);
         let content = self.app.local_settings().read().content.clone();
-        let message = match player::open(self.app.runtime(), &content, index) {
+        let message = match player::open(
+            self.app.runtime(),
+            &content,
+            index,
+            self.cast.is_connected(),
+        ) {
             Ok(player::OpenResult::OpenBrowser(url)) => {
                 links::open(&url);
                 String::new()

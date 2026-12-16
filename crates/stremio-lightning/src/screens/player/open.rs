@@ -1,5 +1,4 @@
-//! Pure stream-opening resolution for Details, Library/Continue Watching, and Episode Watch.
-//! Never launches external browsers or players directly; returns launch plans to `shell/`.
+//! Pure stream-opening resolution; returns launch plans to `shell/`.
 
 use stremio_core::constants::SUBTITLES_RESOURCE_NAME;
 use stremio_core::models::common::Loadable;
@@ -46,8 +45,7 @@ pub(crate) enum VideoOpen {
     PickFromStreams,
 }
 
-/// Dispatches `ExternalPlayerStreamOpened` (for movies and episodes) and `MarkVideoAsWatched`
-/// only after the external player launch actually succeeds.
+/// Records external-player launch after it succeeds.
 pub(crate) fn record_external_opened(runtime: &AppRuntime, plan: ExternalPlayerPlan) {
     if let Some(video) = plan.mark_watched {
         runtime.dispatch(RuntimeAction {
@@ -95,8 +93,26 @@ fn picked(
     ))
 }
 
-/// Pure classification: external URL streams open in browser; configured `player_type` resolves
-/// a direct http(s) streaming URL for VLC/MPV/M3U; otherwise the stream loads into embedded mpv.
+/// Classifies a stream as browser link, external player, or embedded player load.
+pub(crate) fn effective_player_type(player_type: Option<&str>, cast_active: bool) -> Option<&str> {
+    (!cast_active).then_some(player_type).flatten()
+}
+
+fn no_model<E>(_: E) -> String {
+    "the app state is not available".to_owned()
+}
+
+fn target_env(model: &AppModel, cast_active: bool) -> (Option<String>, Option<Url>) {
+    let pt = effective_player_type(
+        model.ctx.profile.settings.player_type.as_deref(),
+        cast_active,
+    );
+    (
+        pt.map(str::to_owned),
+        model.streaming_server.base_url.clone(),
+    )
+}
+
 pub(crate) fn classify_selected(
     selected: PlayerSelected,
     player_type: Option<&str>,
@@ -138,12 +154,12 @@ fn dispatch_or_external(
     runtime: &AppRuntime,
     selected: PlayerSelected,
     player_type: Option<&str>,
-    server_base_url: Option<&Url>,
-    from_details: bool,
-    details_video: Option<Video>,
+    server: Option<&Url>,
+    from_details: Option<Option<Video>>,
 ) -> Result<OpenResult, String> {
-    let stream_for_record = from_details.then(|| selected.stream.clone());
-    match classify_selected(selected, player_type, server_base_url)? {
+    let stream_for_record = from_details.is_some().then(|| selected.stream.clone());
+    let details_video = from_details.flatten();
+    match classify_selected(selected, player_type, server)? {
         OpenOutcome::OpenExternal(url) => Ok(OpenResult::OpenBrowser(url)),
         OpenOutcome::ExternalPlayer(launch) => {
             Ok(OpenResult::ExternalPlayer(Box::new(ExternalPlayerPlan {
@@ -162,10 +178,12 @@ fn dispatch_or_external(
     }
 }
 
-pub(crate) fn open_for(runtime: &AppRuntime, id: &str) -> Result<OpenResult, String> {
-    let model = runtime
-        .model()
-        .map_err(|_| "the app state is not available".to_owned())?;
+pub(crate) fn open_for(
+    runtime: &AppRuntime,
+    id: &str,
+    cast_active: bool,
+) -> Result<OpenResult, String> {
+    let model = runtime.model().map_err(no_model)?;
     let item = model
         .ctx
         .library
@@ -186,8 +204,7 @@ pub(crate) fn open_for(runtime: &AppRuntime, id: &str) -> Result<OpenResult, Str
             video_id,
         })
         .ok_or("this title has no stream to play")?;
-    let player_type = model.ctx.profile.settings.player_type.clone();
-    let server_base = model.streaming_server.base_url.clone();
+    let (pt, server) = target_env(&model, cast_active);
     let selected = PlayerSelected {
         stream: streams_item.stream.clone(),
         stream_request: Some(ResourceRequest {
@@ -209,20 +226,15 @@ pub(crate) fn open_for(runtime: &AppRuntime, id: &str) -> Result<OpenResult, Str
         )),
     };
     drop(model);
-    dispatch_or_external(
-        runtime,
-        selected,
-        player_type.as_deref(),
-        server_base.as_ref(),
-        false,
-        None,
-    )
+    dispatch_or_external(runtime, selected, pt.as_deref(), server.as_ref(), None)
 }
 
-pub(crate) fn open_video(runtime: &AppRuntime, video_id: &str) -> Result<VideoOpen, String> {
-    let model = runtime
-        .model()
-        .map_err(|_| "the app state is not available".to_owned())?;
+pub(crate) fn open_video(
+    runtime: &AppRuntime,
+    video_id: &str,
+    cast_active: bool,
+) -> Result<VideoOpen, String> {
+    let model = runtime.model().map_err(no_model)?;
     let video = details::meta_item(&model.meta_details)
         .and_then(|item| item.videos.iter().find(|v| v.id == video_id))
         .cloned();
@@ -233,8 +245,7 @@ pub(crate) fn open_video(runtime: &AppRuntime, video_id: &str) -> Result<VideoOp
         return Ok(VideoOpen::PickFromStreams);
     };
     let meta_request = ready_meta_request(&model.meta_details);
-    let player_type = model.ctx.profile.settings.player_type.clone();
-    let server_base = model.streaming_server.base_url.clone();
+    let (pt, server) = target_env(&model, cast_active);
     let selected = PlayerSelected {
         stream,
         stream_request: meta_request.clone(),
@@ -248,10 +259,9 @@ pub(crate) fn open_video(runtime: &AppRuntime, video_id: &str) -> Result<VideoOp
         match dispatch_or_external(
             runtime,
             selected,
-            player_type.as_deref(),
-            server_base.as_ref(),
-            true,
-            video,
+            pt.as_deref(),
+            server.as_ref(),
+            Some(video),
         )? {
             OpenResult::OpenBrowser(url) => VideoOpen::OpenBrowser(url),
             OpenResult::ExternalPlayer(launch) => VideoOpen::ExternalPlayer(launch),
@@ -264,22 +274,19 @@ pub(crate) fn open(
     runtime: &AppRuntime,
     content: &ContentSettings,
     index: usize,
+    cast_active: bool,
 ) -> Result<OpenResult, String> {
-    let model = runtime
-        .model()
-        .map_err(|_| "the app state is not available".to_owned())?;
+    let model = runtime.model().map_err(no_model)?;
     let (selected, video) =
         picked(&model, content, index).ok_or("the list changed, pick it again")?;
-    let player_type = model.ctx.profile.settings.player_type.clone();
-    let server_base = model.streaming_server.base_url.clone();
+    let (pt, server) = target_env(&model, cast_active);
     drop(model);
     dispatch_or_external(
         runtime,
         selected,
-        player_type.as_deref(),
-        server_base.as_ref(),
-        true,
-        video,
+        pt.as_deref(),
+        server.as_ref(),
+        Some(video),
     )
 }
 

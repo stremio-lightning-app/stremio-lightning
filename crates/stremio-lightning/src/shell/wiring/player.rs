@@ -9,6 +9,9 @@ use crate::PlayerUi;
 
 impl Wiring {
     pub(crate) fn playback_changed(&self, status: crate::plumbing::player::Status) {
+        if self.cast.is_connected() {
+            return;
+        }
         let Some(window) = self.window.upgrade() else {
             return;
         };
@@ -109,6 +112,9 @@ impl Wiring {
         self.player_exit_pip();
         if stop_video {
             self.video.stop();
+            if self.cast.is_connected() {
+                self.cast.stop_media();
+            }
         }
         self.video.show(false);
         self.player_session.reset_for_close();
@@ -135,6 +141,10 @@ impl Wiring {
     }
 
     pub(super) fn player_play_pause(&self) {
+        if self.cast.is_connected() {
+            self.cast.toggle_play_pause();
+            return;
+        }
         let paused = self.video.status().paused.unwrap_or(true);
         let _ = self.video.set_paused(!paused);
     }
@@ -149,6 +159,10 @@ impl Wiring {
 
     pub(super) fn player_seek(&self, time: f32) {
         let time = f64::from(time);
+        if self.cast.is_connected() {
+            self.cast.seek(time);
+            return;
+        }
         let _ = self.video.seek(time);
         let duration = self.player_session.record_seek(time);
         player::seek(self.app.runtime(), time, duration, "mpv".to_owned());
@@ -156,6 +170,12 @@ impl Wiring {
     }
 
     pub(super) fn player_seek_by(&self, offset: f32) {
+        if self.cast.is_connected() {
+            let pb = self.cast.state().playback;
+            let target = (pb.time + f64::from(offset)).clamp(0.0, pb.duration.max(0.0));
+            self.cast.seek(target);
+            return;
+        }
         let status = self.video.status();
         let Some(time) = status.time else { return };
         let duration = status.duration.unwrap_or_default();
@@ -164,10 +184,18 @@ impl Wiring {
     }
 
     pub(super) fn player_set_volume(&self, volume: f32) {
+        if self.cast.is_connected() {
+            self.cast.set_volume(f64::from(volume).clamp(0.0, 100.0));
+            return;
+        }
         let _ = self.video.set_volume(f64::from(volume).clamp(0.0, 200.0));
     }
 
     pub(super) fn player_toggle_muted(&self) {
+        if self.cast.is_connected() {
+            self.cast.toggle_muted();
+            return;
+        }
         let muted = self.video.status().muted.unwrap_or(false);
         let _ = self.video.set_muted(!muted);
     }
@@ -185,32 +213,12 @@ impl Wiring {
         }
     }
 
-    /// Event-driven replacement for the old 200ms `player_sync` polling timer.
-    pub(crate) fn sync_player_stream(&self) {
-        let data = self.app.player().view();
-        if !data.open {
-            self.teardown_player_session(false);
-            return;
-        }
-        self.sync_media_controls_stream(&data);
-        self.set_player_cast_discovery(true);
-        if !self.player_session.should_open_stream(&data.key) {
-            return;
-        }
-        self.window_ctrl.clear_focus_pause();
-        let upgraded = self.window.upgrade();
-        self.clear_skip_if_needed(upgraded.as_ref());
-        let Some(url) = data.url.clone() else {
-            if !data.error.is_empty() {
-                self.player_exit_pip();
-            }
-            return;
-        };
-        match self.video.play(&url, data.resume_at) {
+    pub(super) fn start_local_playback(&self, data: &player::Data, url: &str, resume_at: f64) {
+        match self.video.play(url, resume_at) {
             Ok(()) => {
                 let scale =
                     self.player_session
-                        .begin_stream(data.key.clone(), data.resume_at, data.scale);
+                        .begin_stream(data.key.clone(), resume_at, data.scale);
                 self.app.player().set_playback_error(String::new());
                 let _ = self.video.set_scale(scale);
                 if let Ok(model) = self.app.runtime().model() {
@@ -245,5 +253,37 @@ impl Wiring {
                 });
             }
         }
+    }
+
+    /// Event-driven replacement for the old 200ms `player_sync` polling timer.
+    pub(crate) fn sync_player_stream(&self) {
+        let data = self.app.player().view();
+        if !data.open {
+            self.teardown_player_session(false);
+            return;
+        }
+        self.sync_media_controls_stream(&data);
+        self.set_player_cast_discovery(true);
+        if !self.player_session.should_open_stream(&data.key) {
+            return;
+        }
+        self.window_ctrl.clear_focus_pause();
+        let upgraded = self.window.upgrade();
+        self.clear_skip_if_needed(upgraded.as_ref());
+        let Some(url) = data.url.clone() else {
+            if !data.error.is_empty() {
+                self.player_exit_pip();
+            }
+            return;
+        };
+        if self.cast.is_connected() {
+            self.player_exit_pip();
+            self.video.show(false);
+            self.player_session
+                .begin_stream(data.key.clone(), data.resume_at, data.scale);
+            self.load_stream_on_cast(&data, &url, data.resume_at);
+            return;
+        }
+        self.start_local_playback(&data, &url, data.resume_at);
     }
 }
