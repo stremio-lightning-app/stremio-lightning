@@ -14,7 +14,7 @@ pub(super) fn create_worker(window: Weak<MainWindow>) -> Arc<ThumbnailWorker> {
         Arc::new(std::sync::OnceLock::new());
     let weak_holder = Arc::clone(&worker_holder);
     let worker = Arc::new(ThumbnailWorker::new(Arc::new(
-        move |generation, _time_secs, frame: DecodedThumb| {
+        move |generation, _time_secs, frame: Option<DecodedThumb>| {
             let current_gen = weak_holder
                 .get()
                 .map(|w| w.generation())
@@ -27,13 +27,20 @@ pub(super) fn create_worker(window: Weak<MainWindow>) -> Arc<ThumbnailWorker> {
                 if !ui.get_seek_thumb_enabled() || ui.get_pip() {
                     return;
                 }
-                let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-                    &frame.rgba,
-                    frame.width,
-                    frame.height,
-                );
-                ui.set_seek_thumb(Image::from_rgba8(buffer));
-                ui.set_seek_thumb_ready(true);
+                match frame {
+                    Some(frame) => {
+                        let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                            &frame.rgba,
+                            frame.width,
+                            frame.height,
+                        );
+                        ui.set_seek_thumb(Image::from_rgba8(buffer));
+                        ui.set_seek_thumb_ready(true);
+                    }
+                    None => {
+                        ui.set_seek_thumb_ready(false);
+                    }
+                }
             });
         },
     )));

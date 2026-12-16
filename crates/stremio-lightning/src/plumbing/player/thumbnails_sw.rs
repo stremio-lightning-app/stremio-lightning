@@ -68,7 +68,7 @@ pub(crate) struct SwMpvRenderer {
 }
 
 impl SwMpvRenderer {
-    pub(crate) fn open() -> Result<Self, String> {
+    pub(crate) fn open(http_header_fields: Option<&str>) -> Result<Self, String> {
         let mut mpv = Mpv::with_initializer(|init| {
             init.set_property("vo", "libmpv")?;
             init.set_property("aid", "no")?;
@@ -83,6 +83,9 @@ impl SwMpvRenderer {
             init.set_property("quiet", "yes")?;
             init.set_property("cache", "no")?;
             init.set_property("demuxer-readahead-secs", "2")?;
+            if let Some(headers) = http_header_fields {
+                init.set_property("http-header-fields", headers)?;
+            }
             let _ = init.set_property("media-controls", "no");
             Ok(())
         })
@@ -133,13 +136,16 @@ impl SwMpvRenderer {
         Err("thumbnail stream load timed out".to_owned())
     }
 
-    pub(crate) fn extract(
+    pub(crate) fn extract<F>(
         &mut self,
         time_secs: f64,
         max_width: u32,
-        cancelled: &AtomicBool,
-    ) -> Option<DecodedThumb> {
-        if cancelled.load(Ordering::Relaxed) {
+        should_abort: F,
+    ) -> Option<DecodedThumb>
+    where
+        F: Fn() -> bool,
+    {
+        if should_abort() {
             return None;
         }
         let target = format!("{:.3}", time_secs.max(0.0));
@@ -150,7 +156,7 @@ impl SwMpvRenderer {
         let deadline = Instant::now() + SEEK_TIMEOUT;
         let mut ready = false;
         while Instant::now() < deadline {
-            if cancelled.load(Ordering::Relaxed) {
+            if should_abort() {
                 return None;
             }
             match self.mpv.wait_event(0.05) {
@@ -162,7 +168,7 @@ impl SwMpvRenderer {
                 _ => {}
             }
         }
-        if !ready || cancelled.load(Ordering::Relaxed) {
+        if !ready || should_abort() {
             return None;
         }
 
