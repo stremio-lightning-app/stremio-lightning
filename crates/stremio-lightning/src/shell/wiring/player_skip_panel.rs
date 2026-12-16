@@ -78,8 +78,12 @@ impl Wiring {
                 return;
             }
             let (playhead, duration_now) = session.time_and_duration();
-            let msg = format!("The timing panel asked again: {} row(s)", found.len());
-            logs_h.record(logs::Source::App, "Skip", logs::Level::Debug, msg);
+            logs_h.record(
+                logs::Source::App,
+                "Skip",
+                logs::Level::Debug,
+                format!("The timing panel asked again: {} row(s)", found.len()),
+            );
             let _ = weak.upgrade_in_event_loop(move |window| {
                 sync_skip_overlay(&window, &session, generation, duration_now, skip_wanted);
                 apply_fetched_skip(&window, session.skip(), &found, playhead);
@@ -157,11 +161,15 @@ impl Wiring {
             };
             match session.skip_client().submit(&sub, cache_dur).await {
                 Ok(rate) => {
-                    let msg = format!(
-                        "AniSkip keeps {:.1}-{:.1} as {}",
-                        validated.start, validated.end, rate.id
+                    logs_h.record(
+                        logs::Source::App,
+                        "Skip",
+                        logs::Level::Info,
+                        format!(
+                            "AniSkip keeps {:.1}-{:.1} as {}",
+                            validated.start, validated.end, rate.id
+                        ),
                     );
-                    logs_h.record(logs::Source::App, "Skip", logs::Level::Info, msg);
                     let Some((new_gen, rows)) = session
                         .skip()
                         .lock()
