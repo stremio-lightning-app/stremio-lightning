@@ -23,9 +23,9 @@ pub(crate) mod pip_linux;
 pub(crate) mod player_session;
 pub(crate) mod shortcuts;
 pub(crate) mod theme_apply;
-pub(crate) mod tray;
 pub(crate) mod video_host;
 pub(crate) mod view;
+pub(crate) mod window_controller;
 pub(crate) mod windows_frame;
 pub(crate) mod winit_host;
 mod winit_wheel;
@@ -79,6 +79,22 @@ fn dispatch_media_command(id: u64, cmd: MediaCommand) {
     }
 }
 
+fn dispatch_tray_command(id: u64, window: &MainWindow, cmd: crate::plumbing::tray::TrayCommand) {
+    if let Some(wiring) = lookup_shell(id) {
+        wiring
+            .window_ctrl
+            .handle_tray_command(window, &wiring.app, &wiring.video, cmd);
+    }
+}
+
+fn dispatch_tray_spawn(id: u64, window: &MainWindow) {
+    if let Some(wiring) = lookup_shell(id) {
+        wiring.window_ctrl.spawn_tray(window, move |window, cmd| {
+            dispatch_tray_command(id, window, cmd)
+        });
+    }
+}
+
 pub(crate) fn dispatch_deep_links(id: u64, window: &MainWindow, targets: &[String]) {
     if let Some(wiring) = lookup_shell(id) {
         deep_link::handle_targets(window, &wiring, targets);
@@ -108,8 +124,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
     ));
 
     let focused = Arc::new(AtomicBool::new(true));
-    let pip = pip::PipController::default();
-    let focus_playback = focus_playback::FocusPlayback::new();
+    let window_ctrl = window_controller::WindowController::new();
     let media_shell_id = Arc::new(AtomicU64::new(0));
     let media_controls = {
         let weak = window.as_weak();
@@ -130,8 +145,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         tokio,
         media_controls.clone(),
         gamepad,
-        pip.clone(),
-        focus_playback.clone(),
+        window_ctrl.clone(),
     ));
     let shell_id = register_shell(&wiring);
     media_shell_id.store(shell_id, Ordering::Release);
@@ -189,43 +203,30 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         let app_focus = app.clone();
         let video_focus = video.clone();
         let win_focus = window.as_weak();
-        let pip_focus = pip.clone();
-        let focus_ctrl = focus_playback.clone();
+        let ctrl_focus = window_ctrl.clone();
         let app_min = app.clone();
         let video_min = video.clone();
         let win_min = window.as_weak();
-        let focus_min = focus_playback.clone();
+        let ctrl_min = window_ctrl.clone();
         let bounds = winit_host::install(
             window,
             app.clone(),
-            pip.clone(),
+            window_ctrl.clone(),
             focused,
             media_controls,
             move |focused, was_focused| {
-                let effects = focus_ctrl.on_focus_change(focus_playback::FocusContext {
+                let win = win_focus.upgrade();
+                ctrl_focus.on_focus_change(
+                    win.as_ref(),
+                    &app_focus,
+                    &video_focus,
                     focused,
                     was_focused,
-                    playing: win_focus.upgrade().is_some_and(|w| w.get_playing()),
-                    pip_active: pip_focus.is_active(),
-                    pause_on_lost_focus: app_focus.local_settings().read().pause_on_lost_focus,
-                    video_paused: video_focus.is_paused(),
-                });
-                if effects.sync_account {
-                    app_focus.sync_account();
-                }
-                if let Some(paused) = effects.set_paused {
-                    let _ = video_focus.set_paused(paused);
-                }
+                );
             },
             move || {
-                if win_min.upgrade().is_some_and(|w| w.get_playing())
-                    && app_min.settings().view().pause_on_minimize
-                {
-                    focus_min.on_minimize_pause();
-                    if !video_min.is_paused() {
-                        let _ = video_min.set_paused(true);
-                    }
-                }
+                let win = win_min.upgrade();
+                ctrl_min.on_minimize(win.as_ref(), &app_min, &video_min);
             },
             move |window, path| dispatch_dropped_file(shell_id, window, path),
         );
@@ -252,7 +253,13 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         .global::<crate::DetailsUi>()
         .set_wrap_streams(initial_settings.wrap_streams);
 
-    tray::install(window, app.clone(), video.clone(), focus_playback);
+    window_ctrl.install_close_handler(window, app.clone(), video.clone());
+    let tray_weak = window.as_weak();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(window) = tray_weak.upgrade() {
+            dispatch_tray_spawn(shell_id, &window);
+        }
+    });
     wiring.report_server_state(server.start());
     wiring.init_mods();
     wiring.spawn_startup_update_check();

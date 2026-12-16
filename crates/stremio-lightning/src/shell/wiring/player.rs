@@ -77,7 +77,7 @@ impl Wiring {
         self.update_media_controls_playback(&status);
 
         if decision.clear_focus_pause {
-            self.focus_playback.clear_focus_pause();
+            self.window_ctrl.clear_focus_pause();
         }
         if let Some(paused) = decision.pause_changed {
             player::paused_changed(self.app.runtime(), paused);
@@ -105,7 +105,7 @@ impl Wiring {
 
     /// Unified teardown path shared by user-initiated `player_back` and `!data.open` stream sync.
     fn teardown_player_session(&self, stop_video: bool) {
-        self.focus_playback.clear_focus_pause();
+        self.window_ctrl.clear_focus_pause();
         self.player_exit_pip();
         if stop_video {
             self.video.stop();
@@ -195,7 +195,7 @@ impl Wiring {
         if !self.player_session.should_open_stream(&data.key) {
             return;
         }
-        self.focus_playback.clear_focus_pause();
+        self.window_ctrl.clear_focus_pause();
         let upgraded = self.window.upgrade();
         self.clear_skip_if_needed(upgraded.as_ref());
         let Some(url) = data.url.clone() else {

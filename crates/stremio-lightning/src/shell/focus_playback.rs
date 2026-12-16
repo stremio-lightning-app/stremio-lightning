@@ -1,5 +1,3 @@
-use std::sync::{Arc, Mutex};
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FocusContext {
     pub focused: bool,
@@ -67,29 +65,6 @@ impl FocusPlaybackState {
     pub fn clear_focus_pause(&mut self) {
         self.paused_by_focus = false;
         self.paused_by_minimize = false;
-    }
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct FocusPlayback {
-    state: Arc<Mutex<FocusPlaybackState>>,
-}
-
-impl FocusPlayback {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn on_focus_change(&self, ctx: FocusContext) -> FocusEffects {
-        self.state.lock().unwrap().on_focus_change(ctx)
-    }
-
-    pub fn on_minimize_pause(&self) {
-        self.state.lock().unwrap().on_minimize_pause();
-    }
-
-    pub fn clear_focus_pause(&self) {
-        self.state.lock().unwrap().clear_focus_pause();
     }
 }
 

@@ -16,7 +16,7 @@ use winit::window::{Icon, Window};
 
 use crate::app::App;
 use crate::plumbing::media_controls::MediaControlsService;
-use crate::shell::pip::PipController;
+use crate::shell::window_controller::WindowController;
 use crate::MainWindow;
 
 pub(crate) use super::winit_wheel::ScrollBounds;
@@ -30,7 +30,7 @@ const LOGO: &[u8] = include_bytes!("../../../../assets/icons/128x128.png");
 pub(crate) fn install(
     window: &MainWindow,
     app: Arc<App>,
-    pip: PipController,
+    window_ctrl: WindowController,
     focused_flag: Arc<AtomicBool>,
     media_controls: Arc<MediaControlsService>,
     on_focus_change: impl Fn(bool, bool) + 'static,
@@ -89,7 +89,7 @@ pub(crate) fn install(
                     focused_flag.store(*focused, Ordering::Relaxed);
                     if !*focused {
                         modifiers.set(ModifiersState::empty());
-                        pip.end_drag();
+                        window_ctrl.end_pip_drag();
                         if let Some(w) = weak.upgrade() {
                             w.global::<crate::ShellModalsUi>().set_drop_hint("".into());
                         }
@@ -140,23 +140,24 @@ pub(crate) fn install(
                     if size.width == 0 || size.height == 0 || is_window_minimized(slint_window) {
                         on_minimize();
                     } else {
-                        pip.on_window_resized(*size, f64::from(slint_window.scale_factor()));
+                        window_ctrl
+                            .on_window_resized(*size, f64::from(slint_window.scale_factor()));
                     }
                     EventResult::Propagate
                 }
                 WindowEvent::Moved(position) => {
-                    pip.on_window_moved(*position);
+                    window_ctrl.on_window_moved(*position);
                     EventResult::Propagate
                 }
                 WindowEvent::MouseInput {
                     state: ElementState::Released,
                     ..
                 } => {
-                    pip.end_drag();
+                    window_ctrl.end_pip_drag();
                     EventResult::Propagate
                 }
                 WindowEvent::CursorMoved { position, .. } => {
-                    pip.update_drag(slint_window);
+                    window_ctrl.update_pip_drag(slint_window);
                     let scale = f64::from(slint_window.scale_factor());
                     cursor.set(LogicalPosition::new(
                         (position.x / scale) as f32,

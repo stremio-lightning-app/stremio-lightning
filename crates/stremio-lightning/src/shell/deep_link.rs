@@ -12,12 +12,11 @@ use url::Url;
 use crate::plumbing::deep_link::{self, DeepLink};
 use crate::plumbing::logs;
 use crate::screens::{addons, details, search};
-use crate::shell::tray;
 use crate::shell::wiring::Wiring;
 use crate::{MainWindow, SearchUi, Section};
 
 pub(crate) fn handle_targets(window: &MainWindow, wiring: &Wiring, targets: &[String]) {
-    tray::focus_window(window);
+    wiring.window_ctrl.focus_window(window);
     for raw in targets {
         let Some(target) = deep_link::parse(raw) else {
             wiring.app.logs().record(
@@ -45,7 +44,7 @@ pub(crate) fn handle_dropped_path(window: &MainWindow, wiring: &Wiring, path: Pa
         );
         return;
     };
-    tray::focus_window(window);
+    wiring.window_ctrl.focus_window(window);
     dispatch_one(window, wiring, target);
 }
 

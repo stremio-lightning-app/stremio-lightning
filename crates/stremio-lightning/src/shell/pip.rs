@@ -13,7 +13,7 @@ use winit::window::{Window, WindowLevel};
 use crate::app::{App, ScreenMask};
 use crate::plumbing::pip_settings::{is_valid_pip_size, PIP_MIN_HEIGHT, PIP_MIN_WIDTH};
 use crate::shell::pip_drag::{apply_exit_bounds, apply_pip_bounds, PipDrag, PipRestore};
-use crate::shell::{pip_linux, tray};
+use crate::shell::pip_linux;
 use crate::{MainWindow, PlayerUi};
 
 const WAYLAND_PIP_HINT: &str =
@@ -42,17 +42,27 @@ impl PipController {
     }
 
     /// Toggles PiP for the active player window. Returns an optional one-time hint toast.
-    pub(crate) fn toggle(&self, window: &MainWindow, app: &App) -> Option<String> {
+    pub(crate) fn toggle(
+        &self,
+        window: &MainWindow,
+        app: &App,
+        prior_always_on_top: bool,
+    ) -> Option<String> {
         if self.is_active() {
-            self.exit(window, app);
+            self.exit(window, app, prior_always_on_top);
             None
         } else {
-            self.enter(window, app)
+            self.enter(window, app, prior_always_on_top)
         }
     }
 
     /// Enters PiP if the Player screen is active with a loaded stream.
-    pub(crate) fn enter(&self, window: &MainWindow, app: &App) -> Option<String> {
+    pub(crate) fn enter(
+        &self,
+        window: &MainWindow,
+        app: &App,
+        prior_always_on_top: bool,
+    ) -> Option<String> {
         let ui = window.global::<PlayerUi>();
         if !window.get_playing() || !ui.get_loaded() || !ui.get_error().is_empty() {
             return None;
@@ -85,7 +95,6 @@ impl PipController {
             ui.set_fullscreen(false);
         }
 
-        let prior_always_on_top = tray::always_on_top();
         let mut was_maximized = false;
         let mut saved_size = None;
         let mut saved_pos = None;
@@ -155,7 +164,7 @@ impl PipController {
     }
 
     /// Exits PiP if active, persists PiP geometry, and restores the prior window state.
-    pub(crate) fn exit(&self, window: &MainWindow, app: &App) {
+    pub(crate) fn exit(&self, window: &MainWindow, app: &App, prior_always_on_top: bool) {
         self.drag.end();
         let (gen, was_transitioning, restore, last_size, last_pos) = {
             let mut st = self.inner.lock().unwrap();
@@ -210,7 +219,7 @@ impl PipController {
             was_maximized: false,
             saved_size: None,
             saved_pos: None,
-            prior_always_on_top: tray::always_on_top(),
+            prior_always_on_top,
         });
         {
             let mut st = self.inner.lock().unwrap();

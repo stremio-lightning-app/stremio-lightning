@@ -110,8 +110,7 @@ pub(crate) struct Wiring {
     pub(crate) discord: Arc<crate::plumbing::discord::DiscordService>,
     pub(crate) media_controls: Arc<MediaControlsService>,
     pub(crate) gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
-    pub(crate) pip: crate::shell::pip::PipController,
-    pub(crate) focus_playback: crate::shell::focus_playback::FocusPlayback,
+    pub(crate) window_ctrl: crate::shell::window_controller::WindowController,
     pub(crate) startup_prefer_x11_for_pip: bool,
     pub(crate) update_session: Arc<Mutex<crate::plumbing::update_session::UpdateSession>>,
 }
@@ -126,8 +125,7 @@ impl Wiring {
         handle: tokio::runtime::Handle,
         media_controls: Arc<MediaControlsService>,
         gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
-        pip: crate::shell::pip::PipController,
-        focus_playback: crate::shell::focus_playback::FocusPlayback,
+        window_ctrl: crate::shell::window_controller::WindowController,
     ) -> Self {
         let startup_prefer_x11_for_pip = app.local_settings().read().pip.prefer_x11_for_pip;
         Self {
@@ -144,8 +142,7 @@ impl Wiring {
             discord: Arc::new(crate::plumbing::discord::DiscordService::spawn()),
             media_controls,
             gamepad,
-            pip,
-            focus_playback,
+            window_ctrl,
             startup_prefer_x11_for_pip,
             update_session: Default::default(),
         }
@@ -238,14 +235,7 @@ fn wire_player(window: &MainWindow, wiring: &Wiring) {
         let Some(window) = w.window.upgrade() else {
             return;
         };
-        if w.pip.is_active() {
-            w.pip.exit(&window, &w.app);
-        }
-        let wanted = !window.window().is_fullscreen();
-        window.window().set_fullscreen(wanted);
-        window
-            .global::<PlayerUi>()
-            .set_fullscreen(window.window().is_fullscreen());
+        w.window_ctrl.toggle_fullscreen(&window, &w.app);
     });
 }
 
