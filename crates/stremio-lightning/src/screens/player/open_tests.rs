@@ -71,3 +71,30 @@ fn classify_routes_external_links_external_players_and_internal_playback() {
         }) if url.starts_with("http://127.0.0.1:11470/")
     ));
 }
+
+#[test]
+fn active_cast_session_overrides_configured_external_player() {
+    let playable = selected_with(StreamSource::Url {
+        url: Url::parse("https://example.com/movie.mp4").unwrap(),
+    });
+    let effective = effective_player_type(Some("vlc"), true);
+    assert_eq!(effective, None);
+    assert!(matches!(
+        classify_selected(playable, effective, None),
+        Ok(OpenOutcome::Load(_))
+    ));
+
+    // External browser links still open in the browser even when casting is active.
+    let ext = selected_with(StreamSource::External {
+        external_url: Some(Url::parse("https://example.com/watch").unwrap()),
+        android_tv_url: None,
+        tizen_url: None,
+        webos_url: None,
+    });
+    assert_eq!(
+        classify_selected(ext, effective_player_type(Some("vlc"), true), None),
+        Ok(OpenOutcome::OpenExternal(
+            "https://example.com/watch".into()
+        ))
+    );
+}

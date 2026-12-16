@@ -1,20 +1,26 @@
-//! Wires `CastUi` callbacks and projects [`CastState`] updates onto the Slint `CastUi` global.
+//! Wires `CastUi` callbacks, projects [`CastState`] updates onto Slint, and coordinates
+//! local-to-Cast and Cast-to-local playback handoffs.
 
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use slint::{ComponentHandle, ModelRc, VecModel};
+
+use super::Wiring;
+use crate::plumbing::casting::{
+    wire_media, CastLoadRequest, CastMediaStatus, CastPlaybackState, CastState,
+};
+use crate::plumbing::logs;
+use crate::screens::player;
+use crate::{CastDeviceData, CastUi, MainWindow, PlayerUi};
 
 #[derive(Default)]
 pub(crate) struct CastLeases {
     picker: AtomicBool,
     player: AtomicBool,
+    was_connected: AtomicBool,
+    last_cast_time_ms: AtomicU64,
 }
-
-use slint::{ComponentHandle, ModelRc, VecModel};
-
-use super::Wiring;
-use crate::plumbing::casting::CastState;
-use crate::plumbing::logs;
-use crate::{CastDeviceData, CastUi, MainWindow};
 
 pub(crate) fn apply_state(window: &MainWindow, state: &CastState) {
     let ui = window.global::<CastUi>();
@@ -54,6 +60,19 @@ pub(crate) fn apply_state(window: &MainWindow, state: &CastState) {
     ui.set_devices(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 
+fn apply_cast_playback_to_player(window: &MainWindow, pb: &CastMediaStatus) {
+    let ui = window.global::<PlayerUi>();
+    ui.set_loaded(pb.loaded);
+    ui.set_buffering(pb.state == CastPlaybackState::Buffering);
+    ui.set_time(pb.time as f32);
+    ui.set_duration(pb.duration as f32);
+    ui.set_buffered(pb.time as f32);
+    ui.set_paused(pb.state != CastPlaybackState::Playing);
+    ui.set_seekable(pb.loaded && pb.duration > 0.0);
+    ui.set_volume(pb.volume as f32);
+    ui.set_muted(pb.muted);
+}
+
 impl Wiring {
     pub(crate) fn apply_cast_state(&self, state: CastState) {
         if let Some(err) = state.error.as_deref() {
@@ -61,9 +80,80 @@ impl Wiring {
                 .logs()
                 .record(logs::Source::App, "Casting", logs::Level::Warn, err);
         }
+        let now_connected = state.connected_device.is_some();
+        let was_connected = self
+            .cast_leases
+            .was_connected
+            .swap(now_connected, Ordering::AcqRel);
+
+        if now_connected && (state.playback.loaded || state.playback.time > 0.0) {
+            let ms = (state.playback.time.max(0.0) * 1000.0) as u64;
+            self.cast_leases
+                .last_cast_time_ms
+                .store(ms, Ordering::Release);
+        }
+
         if let Some(window) = self.window.upgrade() {
             apply_state(&window, &state);
+            if now_connected && self.app.player().view().open {
+                apply_cast_playback_to_player(&window, &state.playback);
+            }
         }
+
+        if now_connected && !was_connected {
+            self.handoff_local_to_cast();
+        } else if !now_connected && was_connected {
+            let resume_at =
+                self.cast_leases.last_cast_time_ms.swap(0, Ordering::AcqRel) as f64 / 1000.0;
+            self.handoff_cast_to_local(resume_at);
+        }
+    }
+
+    pub(crate) fn load_stream_on_cast(&self, data: &player::Data, url: &str, start_time: f64) {
+        let start = start_time.max(0.0);
+        self.cast_leases
+            .last_cast_time_ms
+            .store((start * 1000.0) as u64, Ordering::Release);
+        self.cast.load_media(CastLoadRequest {
+            url: url.to_owned(),
+            title: data.title.clone(),
+            poster_url: data.background.clone(),
+            content_type: wire_media::guess_content_type(url).to_owned(),
+            start_time: start,
+        });
+        if let Some(window) = self.window.upgrade() {
+            let ui = window.global::<PlayerUi>();
+            ui.set_error("".into());
+            ui.set_buffering(true);
+        }
+    }
+
+    fn handoff_local_to_cast(&self) {
+        let data = self.app.player().view();
+        if !data.open {
+            return;
+        }
+        let Some(url) = data.url.clone() else {
+            return;
+        };
+        let resume_at = self.video.status().time.unwrap_or(data.resume_at).max(0.0);
+        self.player_exit_pip();
+        self.video.stop();
+        self.video.show(false);
+        self.player_session
+            .begin_stream(data.key.clone(), resume_at, data.scale);
+        self.load_stream_on_cast(&data, &url, resume_at);
+    }
+
+    fn handoff_cast_to_local(&self, resume_at: f64) {
+        let data = self.app.player().view();
+        if !data.open {
+            return;
+        }
+        let Some(url) = data.url.clone() else {
+            return;
+        };
+        self.start_local_playback(&data, &url, resume_at);
     }
 
     pub(crate) fn set_player_cast_discovery(&self, active: bool) {

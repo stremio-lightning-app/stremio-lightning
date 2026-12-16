@@ -1,0 +1,74 @@
+// Backdrop remote-control surface rendered over the idle Player area while casting.
+import { Theme } from "../theme.slint";
+
+export component PlayerCastingOverlay inherits Rectangle {
+    in property <length> rem-size;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    in property <string> title;
+    in property <string> device-name;
+    in property <bool> buffering;
+
+    background: #000000;
+
+    if root.has-backdrop: Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: cover;
+        opacity: 0.45;
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #00000066;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 1 * root.rem-size;
+        padding-left: 6 * root.rem-size;
+        padding-right: 6 * root.rem-size;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 3.5 * root.rem-size;
+                height: 3.5 * root.rem-size;
+                source: @image-url("../icons/cast.svg");
+                colorize: Theme.accent;
+            }
+        }
+
+        Text {
+            text: "Casting to " + root.device-name;
+            font-size: 1.75 * root.rem-size;
+            font-weight: 700;
+            color: Theme.text;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.title != "": Text {
+            text: root.title;
+            font-size: 1.15 * root.rem-size;
+            color: Theme.text;
+            opacity: 0.8;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.buffering: Text {
+            text: "Loading on Cast Device...";
+            font-size: 0.95 * root.rem-size;
+            color: Theme.text;
+            opacity: 0.65;
+            horizontal-alignment: center;
+        }
+    }
+}

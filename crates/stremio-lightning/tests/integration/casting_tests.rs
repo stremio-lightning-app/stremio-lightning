@@ -1,16 +1,21 @@
-//! Headless Slint integration tests for Ticket 01: Chromecast discovery, Cast picker lifecycle,
-//! and Cast Session connect/disconnect projection on `CastUi`.
+//! Headless Slint integration tests for Chromecast discovery, Cast picker lifecycle,
+//! remote playback/control routing, and local <-> Cast handoffs.
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use slint::{ComponentHandle, Model};
+use stremio_core::models::player::Selected as PlayerSelected;
+use stremio_core::runtime::msg::{Action, ActionLoad};
+use stremio_core::runtime::RuntimeAction;
+use stremio_core::types::resource::{Stream, StreamSource};
+use stremio_lightning::app::AppModelField;
 use stremio_lightning::plumbing::casting::fake::FakeCastBackend;
 use stremio_lightning::plumbing::casting::{
     CastDevice, CastEvent, CastProtocol, DEFAULT_RECEIVER_APP_ID,
 };
-use stremio_lightning::CastUi;
+use stremio_lightning::{CastUi, PlayerUi};
 
 use crate::support::ui_driver;
 
@@ -35,6 +40,39 @@ fn sample_chromecast(id: &str, name: &str) -> CastDevice {
     }
 }
 
+fn pump_until(what: &str, mut ready: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if ready() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        ui_driver::pump(Duration::from_millis(20));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn dispatch_player_stream(booted: &stremio_lightning::Booted, url: &str) {
+    let stream = Stream {
+        source: StreamSource::Url {
+            url: url.parse().expect("valid stream url"),
+        },
+        name: Some("1080p".to_owned()),
+        description: None,
+        thumbnail: None,
+        subtitles: vec![],
+        behavior_hints: Default::default(),
+    };
+    booted.app.runtime().dispatch(RuntimeAction {
+        field: Some(AppModelField::Player),
+        action: Action::Load(ActionLoad::Player(Box::new(PlayerSelected {
+            stream,
+            stream_request: None,
+            meta_request: None,
+            subtitles_path: None,
+        }))),
+    });
+}
+
 #[test]
 fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
     i_slint_backend_testing::init_integration_test_with_mock_time();
@@ -45,19 +83,16 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
     ui_driver::pump_for(&booted.window);
     let ui = booted.window.global::<CastUi>();
 
-    // Discovery stays idle at startup until the picker or Player opens.
     assert_eq!(backend.discovery_starts(), 0);
     assert!(!ui.get_picker_open());
     assert!(!ui.get_scanning());
 
-    // Opening the picker starts on-demand discovery.
     ui.invoke_open_picker();
     ui_driver::pump(Duration::from_millis(20));
     assert!(ui.get_picker_open());
     assert_eq!(backend.discovery_starts(), 1);
     assert!(ui.get_scanning());
 
-    // Discovered Chromecast appears in CastUi.devices.
     backend.emit(CastEvent::DeviceFound(sample_chromecast(
         "cc-living",
         "Living Room TV",
@@ -68,7 +103,6 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
     assert_eq!(row.name.as_str(), "Living Room TV");
     assert!(!row.connected);
 
-    // Connecting launches Default Media Receiver and marks CastUi connected.
     ui.invoke_connect("cc-living".into());
     ui_driver::pump(Duration::from_millis(20));
     assert_eq!(
@@ -79,14 +113,12 @@ fn cast_picker_runs_discovery_on_demand_and_projects_connect_disconnect() {
     assert_eq!(ui.get_connected_device_name().as_str(), "Living Room TV");
     assert!(ui.get_devices().row_data(0).expect("row 0").connected);
 
-    // Disconnecting clears the Cast Session.
     ui.invoke_disconnect();
     ui_driver::pump(Duration::from_millis(20));
     assert_eq!(backend.disconnect_calls(), 1);
     assert!(!ui.get_connected());
     assert_eq!(ui.get_connected_device_name().as_str(), "");
 
-    // Closing the picker stops discovery cleanly.
     ui.invoke_close_picker();
     ui_driver::pump(Duration::from_millis(20));
     assert!(!ui.get_picker_open());
@@ -119,6 +151,123 @@ fn cast_connect_error_surfaces_in_cast_ui() {
     ui_driver::pump(Duration::from_millis(20));
     assert!(!ui.get_connected());
     assert_eq!(ui.get_error().as_str(), "TV refused connection");
+
+    drop(booted);
+    let _ = std::fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn active_cast_session_loads_video_shows_casting_overlay_and_routes_controls() {
+    i_slint_backend_testing::init_integration_test_with_mock_time();
+    let backend = FakeCastBackend::new();
+    let data_dir = temp_dir("playback");
+    let booted = stremio_lightning::boot_with_cast_backend(data_dir.clone(), backend.clone())
+        .expect("app boots with fake cast backend");
+    ui_driver::pump_for(&booted.window);
+    let cast_ui = booted.window.global::<CastUi>();
+    let player_ui = booted.window.global::<PlayerUi>();
+
+    // Connect to Chromecast before opening the Video.
+    cast_ui.invoke_open_picker();
+    backend.emit(CastEvent::DeviceFound(sample_chromecast(
+        "cc-living",
+        "Living Room TV",
+    )));
+    ui_driver::pump(Duration::from_millis(20));
+    cast_ui.invoke_connect("cc-living".into());
+    ui_driver::pump(Duration::from_millis(20));
+    assert!(cast_ui.get_connected());
+
+    // Opening a Video routes directly to the Cast Device instead of libmpv.
+    dispatch_player_stream(&booted, "https://cdn.example.com/movie.mp4");
+    pump_until("cast stream load and PlayerUi.loaded", || {
+        !backend.loaded_requests().is_empty() && player_ui.get_loaded()
+    });
+
+    let loads = backend.loaded_requests();
+    assert_eq!(loads.len(), 1);
+    assert_eq!(loads[0].url, "https://cdn.example.com/movie.mp4");
+    assert!(player_ui.get_loaded());
+    assert!(!player_ui.get_paused());
+    assert!((player_ui.get_duration() - 120.0).abs() < 0.1);
+    assert!(
+        ui_driver::texts(&booted.window)
+            .iter()
+            .any(|t| t == "Casting to Living Room TV"),
+        "Player screen should show Casting to <Device> overlay"
+    );
+
+    // Transport controls operate the Cast Device with live PlayerUi feedback.
+    player_ui.invoke_play_pause();
+    ui_driver::pump(Duration::from_millis(20));
+    assert_eq!(backend.pause_calls(), 1);
+    assert!(player_ui.get_paused());
+
+    player_ui.invoke_seek(45.0);
+    ui_driver::pump(Duration::from_millis(20));
+    assert_eq!(backend.seek_calls(), vec![45.0]);
+    assert!((player_ui.get_time() - 45.0).abs() < 0.1);
+
+    player_ui.invoke_set_volume(65.0);
+    player_ui.invoke_toggle_muted();
+    ui_driver::pump(Duration::from_millis(20));
+    assert_eq!(backend.volume_calls(), vec![65.0]);
+    assert_eq!(backend.mute_calls(), vec![true]);
+    assert!((player_ui.get_volume() - 65.0).abs() < 0.1);
+    assert!(player_ui.get_muted());
+
+    // Disconnecting stops remote playback and hands back to local Player.
+    cast_ui.invoke_disconnect();
+    ui_driver::pump(Duration::from_millis(20));
+    assert_eq!(backend.disconnect_calls(), 1);
+    assert!(!cast_ui.get_connected());
+    assert!(booted.window.get_playing());
+
+    drop(booted);
+    let _ = std::fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn connecting_while_playing_exits_pip_and_hands_off_to_cast_device() {
+    i_slint_backend_testing::init_integration_test_with_mock_time();
+    let backend = FakeCastBackend::new();
+    let data_dir = temp_dir("handoff");
+    let booted = stremio_lightning::boot_with_cast_backend(data_dir.clone(), backend.clone())
+        .expect("app boots with fake cast backend");
+    ui_driver::pump_for(&booted.window);
+    let cast_ui = booted.window.global::<CastUi>();
+    let player_ui = booted.window.global::<PlayerUi>();
+
+    // Open a Video locally and wait for headless mpv start attempt to settle.
+    dispatch_player_stream(&booted, "https://cdn.example.com/episode.mp4");
+    pump_until("local player open and headless mpv error", || {
+        booted.window.get_playing() && !player_ui.get_error().is_empty()
+    });
+    // Clear headless mpv unavailability error so PiP toggle is permitted.
+    player_ui.set_error("".into());
+    player_ui.set_loaded(true);
+    player_ui.invoke_toggle_pip();
+    assert!(player_ui.get_pip());
+
+    // Connect to Chromecast: PiP exits and stream loads on Cast Device.
+    cast_ui.invoke_open_picker();
+    backend.emit(CastEvent::DeviceFound(sample_chromecast(
+        "cc-living",
+        "Living Room TV",
+    )));
+    ui_driver::pump(Duration::from_millis(20));
+    cast_ui.invoke_connect("cc-living".into());
+    pump_until("cast connect and handoff load", || {
+        cast_ui.get_connected() && !backend.loaded_requests().is_empty()
+    });
+
+    assert!(cast_ui.get_connected());
+    assert!(!player_ui.get_pip());
+    assert_eq!(backend.loaded_requests().len(), 1);
+    assert_eq!(
+        backend.loaded_requests()[0].url,
+        "https://cdn.example.com/episode.mp4"
+    );
 
     drop(booted);
     let _ = std::fs::remove_dir_all(&data_dir);

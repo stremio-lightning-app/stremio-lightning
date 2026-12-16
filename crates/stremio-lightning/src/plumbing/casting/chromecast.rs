@@ -1,5 +1,5 @@
 //! Pure-Rust Chromecast backend: on-demand mDNS discovery (`_googlecast._tcp.local.`) and
-//! Google Cast v2 session lifecycle over `chromecast_tls`.
+//! Google Cast v2 session lifecycle over `chromecast_session`.
 
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
@@ -9,12 +9,10 @@ use mdns_sd::{ServiceDaemon, ServiceEvent};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::chromecast_tls::{connect_tls, read_msg, send_msg};
-use super::wire;
-use super::{CastBackend, CastDevice, CastEvent, CastProtocol, EventSink};
+use super::chromecast_session::{emit_to, run_cast_session, SessionCmd};
+use super::{CastBackend, CastDevice, CastEvent, CastLoadRequest, CastProtocol, EventSink};
 
 const MDNS_SERVICE_TYPE: &str = "_googlecast._tcp.local.";
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 
 struct DiscoveryHandle {
     daemon: ServiceDaemon,
@@ -25,10 +23,6 @@ struct SessionHandle {
     device_id: String,
     cmd_tx: mpsc::UnboundedSender<SessionCmd>,
     task: JoinHandle<()>,
-}
-
-enum SessionCmd {
-    Disconnect,
 }
 
 /// Pure-Rust Chromecast discovery and Cast v2 control backend.
@@ -50,9 +44,18 @@ impl ChromecastBackend {
     }
 
     fn emit(&self, event: CastEvent) {
-        if let Some(sink) = self.sink.lock().unwrap().clone() {
-            sink(event);
-        }
+        emit_to(&self.sink, event);
+    }
+
+    fn send_cmd(&self, cmd: SessionCmd) -> Result<(), String> {
+        let guard = self.session.lock().unwrap();
+        let Some(handle) = guard.as_ref() else {
+            return Err("No active Cast Session.".to_owned());
+        };
+        handle
+            .cmd_tx
+            .send(cmd)
+            .map_err(|_| "Cast Session closed.".to_owned())
     }
 }
 
@@ -133,18 +136,40 @@ impl CastBackend for ChromecastBackend {
         }
         Ok(())
     }
+
+    fn load(&self, req: CastLoadRequest) -> Result<(), String> {
+        self.send_cmd(SessionCmd::Load(req))
+    }
+
+    fn play(&self) -> Result<(), String> {
+        self.send_cmd(SessionCmd::Play)
+    }
+
+    fn pause(&self) -> Result<(), String> {
+        self.send_cmd(SessionCmd::Pause)
+    }
+
+    fn seek(&self, seconds: f64) -> Result<(), String> {
+        self.send_cmd(SessionCmd::Seek(seconds))
+    }
+
+    fn stop_media(&self) -> Result<(), String> {
+        self.send_cmd(SessionCmd::StopMedia)
+    }
+
+    fn set_volume(&self, level_0_to_100: f64) -> Result<(), String> {
+        self.send_cmd(SessionCmd::SetVolume(level_0_to_100))
+    }
+
+    fn set_muted(&self, muted: bool) -> Result<(), String> {
+        self.send_cmd(SessionCmd::SetMuted(muted))
+    }
 }
 
 impl Drop for ChromecastBackend {
     fn drop(&mut self) {
         self.stop_discovery();
         let _ = self.disconnect();
-    }
-}
-
-fn emit_to(sink: &Arc<Mutex<Option<EventSink>>>, event: CastEvent) {
-    if let Some(cb) = sink.lock().unwrap().clone() {
-        cb(event);
     }
 }
 
@@ -179,81 +204,4 @@ fn device_from_mdns(info: &mdns_sd::ServiceInfo) -> Option<CastDevice> {
         port: info.get_port(),
         protocol: CastProtocol::Chromecast,
     })
-}
-
-async fn run_cast_session(
-    device: CastDevice,
-    app_id: String,
-    mut cmd_rx: mpsc::UnboundedReceiver<SessionCmd>,
-    sink: Arc<Mutex<Option<EventSink>>>,
-) {
-    let stream = match connect_tls(&device).await {
-        Ok(s) => s,
-        Err(err) => {
-            emit_to(&sink, CastEvent::Error(err));
-            return;
-        }
-    };
-    let (mut reader, mut writer) = tokio::io::split(stream);
-    if let Err(err) = send_msg(&mut writer, &wire::connect_msg(wire::RECEIVER_ID)).await {
-        emit_to(&sink, CastEvent::Error(err));
-        return;
-    }
-    if let Err(err) = send_msg(&mut writer, &wire::launch_msg(&app_id, 1)).await {
-        emit_to(&sink, CastEvent::Error(err));
-        return;
-    }
-
-    let mut session_id: Option<String> = None;
-    let mut connected_sent = false;
-    let mut ping_tick = tokio::time::interval(HEARTBEAT_INTERVAL);
-    ping_tick.tick().await;
-
-    loop {
-        tokio::select! {
-            cmd = cmd_rx.recv() => {
-                if matches!(cmd, None | Some(SessionCmd::Disconnect)) {
-                    if let Some(sid) = session_id.as_deref() {
-                        let _ = send_msg(&mut writer, &wire::stop_app_msg(sid, 2)).await;
-                    }
-                    let _ = send_msg(&mut writer, &wire::close_msg(wire::RECEIVER_ID)).await;
-                    break;
-                }
-            }
-            _ = ping_tick.tick() => {
-                if let Err(err) = send_msg(&mut writer, &wire::ping_msg()).await {
-                    emit_to(&sink, CastEvent::Disconnected {
-                        device_id: device.id.clone(),
-                        reason: Some(err),
-                    });
-                    break;
-                }
-            }
-            msg = read_msg(&mut reader) => {
-                match msg {
-                    Ok(msg) => {
-                        if msg.namespace == wire::NS_HEARTBEAT && msg.payload_utf8.contains("\"PING\"") {
-                            let _ = send_msg(&mut writer, &wire::pong_msg()).await;
-                        } else if msg.namespace == wire::NS_RECEIVER {
-                            if let Some(app) = wire::parse_receiver_app(&msg.payload_utf8, &app_id) {
-                                session_id = Some(app.session_id);
-                                if !connected_sent {
-                                    connected_sent = true;
-                                    let _ = send_msg(&mut writer, &wire::connect_msg(&app.transport_id)).await;
-                                    emit_to(&sink, CastEvent::Connected { device_id: device.id.clone() });
-                                }
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        emit_to(&sink, CastEvent::Disconnected {
-                            device_id: device.id.clone(),
-                            reason: Some(err),
-                        });
-                        break;
-                    }
-                }
-            }
-        }
-    }
 }

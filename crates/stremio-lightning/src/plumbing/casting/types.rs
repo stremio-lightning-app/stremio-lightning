@@ -37,18 +37,63 @@ pub struct CastDevice {
     pub protocol: CastProtocol,
 }
 
-/// Snapshot of discovery and Cast Session state projected onto `CastUi`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Media item handed to a [`CastBackend`] for remote playback.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CastLoadRequest {
+    pub url: String,
+    pub title: String,
+    pub poster_url: Option<String>,
+    pub content_type: String,
+    pub start_time: f64,
+}
+
+/// Remote media player state reported by the Cast Device.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CastPlaybackState {
+    #[default]
+    Idle,
+    Buffering,
+    Playing,
+    Paused,
+}
+
+/// Live playback and volume telemetry reported by the Cast Device.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CastMediaStatus {
+    pub loaded: bool,
+    pub state: CastPlaybackState,
+    pub time: f64,
+    pub duration: f64,
+    pub volume: f64,
+    pub muted: bool,
+}
+
+impl Default for CastMediaStatus {
+    fn default() -> Self {
+        Self {
+            loaded: false,
+            state: CastPlaybackState::Idle,
+            time: 0.0,
+            duration: 0.0,
+            volume: 100.0,
+            muted: false,
+        }
+    }
+}
+
+/// Snapshot of discovery, Cast Session, and remote playback state projected onto UI.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CastState {
     pub scanning: bool,
     pub connecting_device_id: Option<String>,
     pub connected_device: Option<CastDevice>,
     pub devices: Vec<CastDevice>,
+    pub playback: CastMediaStatus,
     pub error: Option<String>,
 }
 
 /// Asynchronous events pushed by a [`CastBackend`] into [`super::CastService`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CastEvent {
     DeviceFound(CastDevice),
     DeviceLost(String),
@@ -58,6 +103,11 @@ pub enum CastEvent {
     Disconnected {
         device_id: String,
         reason: Option<String>,
+    },
+    MediaStatus(CastMediaStatus),
+    VolumeChanged {
+        volume: f64,
+        muted: bool,
     },
     Error(String),
 }
@@ -75,4 +125,11 @@ pub trait CastBackend: Send + Sync + 'static {
     fn stop_discovery(&self);
     fn connect(&self, device: &CastDevice, app_id: &str) -> Result<(), String>;
     fn disconnect(&self) -> Result<(), String>;
+    fn load(&self, req: CastLoadRequest) -> Result<(), String>;
+    fn play(&self) -> Result<(), String>;
+    fn pause(&self) -> Result<(), String>;
+    fn seek(&self, seconds: f64) -> Result<(), String>;
+    fn stop_media(&self) -> Result<(), String>;
+    fn set_volume(&self, level_0_to_100: f64) -> Result<(), String>;
+    fn set_muted(&self, muted: bool) -> Result<(), String>;
 }

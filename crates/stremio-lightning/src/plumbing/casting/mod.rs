@@ -2,28 +2,33 @@
 //! discovery with a short warm cache, and `CastService` session coordination.
 
 pub mod chromecast;
+mod chromecast_session;
 mod chromecast_tls;
 pub mod fake;
+pub mod lan;
+mod playback;
 pub mod types;
 pub mod wire;
+pub mod wire_media;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub use types::{
-    CastBackend, CastDevice, CastEvent, CastProtocol, CastState, EventSink, StateListener,
-    DEFAULT_RECEIVER_APP_ID, WARM_CACHE_TTL,
+    CastBackend, CastDevice, CastEvent, CastLoadRequest, CastMediaStatus, CastPlaybackState,
+    CastProtocol, CastState, EventSink, StateListener, DEFAULT_RECEIVER_APP_ID, WARM_CACHE_TTL,
 };
 
-struct Inner {
+pub(super) struct Inner {
     scanning: bool,
     discovery_leases: usize,
     last_scan_stopped: Option<Instant>,
     devices: BTreeMap<String, CastDevice>,
     connecting_device_id: Option<String>,
-    connected_device: Option<CastDevice>,
-    error: Option<String>,
+    pub(super) connected_device: Option<CastDevice>,
+    pub(super) playback: CastMediaStatus,
+    pub(super) error: Option<String>,
     listener: Option<StateListener>,
 }
 
@@ -36,12 +41,13 @@ impl Inner {
             devices: BTreeMap::new(),
             connecting_device_id: None,
             connected_device: None,
+            playback: CastMediaStatus::default(),
             error: None,
             listener: None,
         }
     }
 
-    fn snapshot(&self) -> CastState {
+    pub(super) fn snapshot(&self) -> CastState {
         let mut devices: Vec<CastDevice> = self.devices.values().cloned().collect();
         devices.sort_by(|a, b| {
             a.name
@@ -54,6 +60,7 @@ impl Inner {
             connecting_device_id: self.connecting_device_id.clone(),
             connected_device: self.connected_device.clone(),
             devices,
+            playback: self.playback.clone(),
             error: self.error.clone(),
         }
     }
@@ -61,8 +68,8 @@ impl Inner {
 
 /// Slint-free casting coordinator owning on-demand discovery leases and Cast Session state.
 pub struct CastService {
-    backend: Arc<dyn CastBackend>,
-    inner: Arc<Mutex<Inner>>,
+    pub(super) backend: Arc<dyn CastBackend>,
+    pub(super) inner: Arc<Mutex<Inner>>,
     warm_ttl: Duration,
 }
 
@@ -94,6 +101,14 @@ impl CastService {
 
     pub fn state(&self) -> CastState {
         self.inner.lock().unwrap().snapshot()
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.inner.lock().unwrap().connected_device.is_some()
+    }
+
+    pub fn connected_device(&self) -> Option<CastDevice> {
+        self.inner.lock().unwrap().connected_device.clone()
     }
 
     /// Acquires a discovery lease (used while the Cast picker or Player screen is open).
@@ -198,6 +213,7 @@ impl CastService {
             let active = inner.connected_device.is_some() || inner.connecting_device_id.is_some();
             inner.connecting_device_id = None;
             inner.connected_device = None;
+            inner.playback = CastMediaStatus::default();
             inner.error = None;
             active
         };
@@ -210,7 +226,7 @@ impl CastService {
         self.notify(self.state());
     }
 
-    fn notify(&self, state: CastState) {
+    pub(super) fn notify(&self, state: CastState) {
         let listener = self.inner.lock().unwrap().listener.clone();
         if let Some(cb) = listener {
             cb(state);
@@ -244,10 +260,18 @@ fn handle_event(inner: &Arc<Mutex<Inner>>, event: CastEvent) {
                 {
                     guard.connected_device = None;
                     guard.connecting_device_id = None;
+                    guard.playback = CastMediaStatus::default();
                 }
                 if let Some(msg) = reason {
                     guard.error = Some(msg);
                 }
+            }
+            CastEvent::MediaStatus(status) => {
+                guard.playback = status;
+            }
+            CastEvent::VolumeChanged { volume, muted } => {
+                guard.playback.volume = volume;
+                guard.playback.muted = muted;
             }
             CastEvent::Error(msg) => {
                 guard.connecting_device_id = None;

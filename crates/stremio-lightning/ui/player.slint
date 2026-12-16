@@ -5,28 +5,14 @@ import { PlayerControlBar } from "player/control-bar.slint";
 import { PlayerKeyHandler } from "player/keys.slint";
 import { PlayerMenusPopup } from "player/menus.slint";
 import { PlayerNextVideoPopup } from "player/next-video-popup.slint";
-import {
-    PlayerBufferingOverlay,
-    PlayerDrawerTab,
-    PlayerErrorOverlay,
-    PlayerNavBar,
-    PlayerSkipDisc,
-    PlayerToastIndicator,
-    PlayerVolumeIndicator,
-} from "player/overlays.slint";
+import { CastUi } from "cast-picker.slint";
+import { PlayerCastingOverlay } from "player/cast-overlay.slint";
+import { PlayerBufferingOverlay, PlayerDrawerTab, PlayerErrorOverlay, PlayerNavBar, PlayerSkipDisc, PlayerToastIndicator, PlayerVolumeIndicator } from "player/overlays.slint";
 import { PlayerPipOverlay } from "player/pip-overlay.slint";
 import { PlayerSideDrawer } from "player/side-drawer.slint";
 import { PlayerSpeedHoldPill } from "player/speed-hold-pill.slint";
 import { PlayerUi } from "player/state.slint";
-import {
-    LanguageOption,
-    PlayerEpisode,
-    PlayerOption,
-    PlayerText,
-    PlayerTrack,
-    SkipMark,
-    SkipRow,
-} from "player/types.slint";
+import { LanguageOption, PlayerEpisode, PlayerOption, PlayerText, PlayerTrack, SkipMark, SkipRow } from "player/types.slint";
 
 export { PlayerUi, SkipRow, PlayerTrack, LanguageOption, PlayerEpisode, PlayerOption, SkipMark, PlayerText }
 
@@ -64,7 +50,7 @@ export component PlayerScreen inherits Rectangle {
     property <bool> can-seek: PlayerUi.seekable && PlayerUi.duration > 0 && root.loaded-state;
     property <bool> next-open: PlayerUi.has-next && !root.next-dismissed && root.remaining > 0 && root.remaining <= PlayerUi.next-notice;
     property <length> hud-rem: PlayerUi.pip ? 9px : root.rem-size;
-    property <bool> controls-visible: root.idle < 6 || PlayerUi.menu != "" || root.drawer-open || !root.loaded-state || PlayerUi.error != "";
+    property <bool> controls-visible: CastUi.connected || root.idle < 6 || PlayerUi.menu != "" || root.drawer-open || !root.loaded-state || PlayerUi.error != "";
     property <float> subtitles-clearance: !PlayerUi.pip && root.controls-visible && root.height > 0px ? Math.min(40.0, (7.5 * root.rem-size / root.height) * 100.0) : 0.0;
 
     function close-menus() {
@@ -179,7 +165,12 @@ export component PlayerScreen inherits Rectangle {
         }
     }
 
-    if !PlayerUi.loaded && PlayerUi.error == "": PlayerBufferingOverlay {
+    if CastUi.connected && !PlayerUi.pip: PlayerCastingOverlay {
+        x: 0; y: 0; width: root.width; height: root.height; rem-size: root.hud-rem;
+        backdrop: PlayerUi.backdrop; has-backdrop: PlayerUi.has-backdrop;
+        title: PlayerUi.title; device-name: CastUi.connected-device-name; buffering: PlayerUi.buffering;
+    }
+    if !CastUi.connected && !PlayerUi.loaded && PlayerUi.error == "": PlayerBufferingOverlay {
         x: 0; y: 0; width: root.width; height: root.height; rem-size: root.hud-rem;
         backdrop: PlayerUi.backdrop; has-backdrop: PlayerUi.has-backdrop;
         logo: PlayerUi.logo; has-logo: PlayerUi.has-logo; expects-logo: PlayerUi.expects-logo;
