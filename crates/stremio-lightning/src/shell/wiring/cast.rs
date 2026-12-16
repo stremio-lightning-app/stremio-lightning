@@ -8,7 +8,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::Wiring;
 use crate::plumbing::casting::{
-    wire_media, CastLoadRequest, CastMediaStatus, CastPlaybackState, CastState,
+    wire_media, CastLoadRequest, CastMediaStatus, CastPlaybackState, CastState, StreamMetadata,
 };
 use crate::plumbing::logs;
 use crate::screens::player;
@@ -60,10 +60,10 @@ pub(crate) fn apply_state(window: &MainWindow, state: &CastState) {
     ui.set_devices(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 
-fn apply_cast_playback_to_player(window: &MainWindow, pb: &CastMediaStatus) {
+fn apply_cast_playback_to_player(window: &MainWindow, pb: &CastMediaStatus, error: Option<&str>) {
     let ui = window.global::<PlayerUi>();
     ui.set_loaded(pb.loaded);
-    ui.set_buffering(pb.state == CastPlaybackState::Buffering);
+    ui.set_buffering(error.is_none() && pb.state == CastPlaybackState::Buffering);
     ui.set_time(pb.time as f32);
     ui.set_duration(pb.duration as f32);
     ui.set_buffered(pb.time as f32);
@@ -71,6 +71,7 @@ fn apply_cast_playback_to_player(window: &MainWindow, pb: &CastMediaStatus) {
     ui.set_seekable(pb.loaded && pb.duration > 0.0);
     ui.set_volume(pb.volume as f32);
     ui.set_muted(pb.muted);
+    ui.set_error(error.unwrap_or("").into());
 }
 
 impl Wiring {
@@ -96,7 +97,7 @@ impl Wiring {
         if let Some(window) = self.window.upgrade() {
             apply_state(&window, &state);
             if now_connected && self.app.player().view().open {
-                apply_cast_playback_to_player(&window, &state.playback);
+                apply_cast_playback_to_player(&window, &state.playback, state.error.as_deref());
             }
         }
 
@@ -114,18 +115,41 @@ impl Wiring {
         self.cast_leases
             .last_cast_time_ms
             .store((start * 1000.0) as u64, Ordering::Release);
-        self.cast.load_media(CastLoadRequest {
+        let (metadata, server_base_url) = self.cast_stream_context();
+        let req = CastLoadRequest {
             url: url.to_owned(),
             title: data.title.clone(),
             poster_url: data.background.clone(),
             content_type: wire_media::guess_content_type(url).to_owned(),
             start_time: start,
-        });
+            metadata,
+            server_base_url,
+        };
         if let Some(window) = self.window.upgrade() {
             let ui = window.global::<PlayerUi>();
             ui.set_error("".into());
             ui.set_buffering(true);
         }
+        let cast = self.cast.clone();
+        std::thread::spawn(move || cast.load_media(req));
+    }
+
+    fn cast_stream_context(&self) -> (StreamMetadata, Option<String>) {
+        let Ok(model) = self.app.runtime().model() else {
+            return (StreamMetadata::default(), None);
+        };
+        let metadata = model
+            .player
+            .selected
+            .as_ref()
+            .map(|selected| StreamMetadata {
+                filename: selected.stream.behavior_hints.filename.clone(),
+                name: selected.stream.name.clone(),
+                description: selected.stream.description.clone(),
+            })
+            .unwrap_or_default();
+        let server_base_url = Some(model.ctx.profile.settings.streaming_server_url.to_string());
+        (metadata, server_base_url)
     }
 
     fn handoff_local_to_cast(&self) {

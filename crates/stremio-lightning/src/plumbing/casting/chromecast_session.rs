@@ -241,7 +241,11 @@ async fn handle_incoming<W: AsyncWrite + Unpin>(
             }
         }
     } else if msg.namespace == wire_media::NS_MEDIA {
-        if let Some(parsed) = wire_media::parse_media_status(
+        if let Some(reason) = wire_media::parse_media_load_error(&msg.payload_utf8) {
+            st.media_session_id = None;
+            st.playing = false;
+            emit_to(sink, CastEvent::LoadFailed { reason });
+        } else if let Some(parsed) = wire_media::parse_media_status(
             &msg.payload_utf8,
             st.last_volume,
             st.last_muted,

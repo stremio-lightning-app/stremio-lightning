@@ -4,6 +4,8 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::transcode::StreamMetadata;
+
 /// Google's Default Media Receiver application ID.
 pub const DEFAULT_RECEIVER_APP_ID: &str = "CC1AD845";
 
@@ -45,6 +47,8 @@ pub struct CastLoadRequest {
     pub poster_url: Option<String>,
     pub content_type: String,
     pub start_time: f64,
+    pub metadata: StreamMetadata,
+    pub server_base_url: Option<String>,
 }
 
 /// Remote media player state reported by the Cast Device.
@@ -108,6 +112,9 @@ pub enum CastEvent {
     VolumeChanged {
         volume: f64,
         muted: bool,
+    },
+    LoadFailed {
+        reason: String,
     },
     Error(String),
 }
