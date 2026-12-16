@@ -16,8 +16,13 @@ export component PlayerSlider inherits Rectangle {
     in property <[SkipMark]> marks;
     in property <bool> accent: false;
     in property <bool> ring: false;
+    in property <bool> thumb-preview: false;
+    in property <image> thumb-image;
+    in property <bool> thumb-ready: false;
     callback slid(float);
     callback done(float);
+    callback hovered(float);
+    callback hover-ended();
 
     property <bool> dragging: false;
     property <float> span: Math.max(0.001, root.maximum - root.minimum);
@@ -88,6 +93,9 @@ export component PlayerSlider inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 root.dragging = true;
+                if (root.thumb-preview) {
+                    root.hover-ended();
+                }
                 root.slid(root.value-at(self.mouse-x));
             }
             if (event.kind == PointerEventKind.move) {
@@ -96,6 +104,8 @@ export component PlayerSlider inherits Rectangle {
                 root.pointer-value = root.value-at(self.mouse-x);
                 if (root.dragging) {
                     root.slid(root.pointer-value);
+                } else if (root.thumb-preview) {
+                    root.hovered(root.pointer-value);
                 }
             }
             if (event.kind == PointerEventKind.up && root.dragging) {
@@ -108,6 +118,9 @@ export component PlayerSlider inherits Rectangle {
         }
         changed has-hover => {
             root.pointer-on = self.has-hover;
+            if (!self.has-hover && root.thumb-preview) {
+                root.hover-ended();
+            }
         }
     }
 
@@ -115,7 +128,43 @@ export component PlayerSlider inherits Rectangle {
         return root.minimum + Math.max(0, Math.min(1, x / Math.max(1px, root.width))) * root.span;
     }
 
-    if root.tooltip && root.pointer-on && !root.dragging: Rectangle {
+    if root.tooltip && root.pointer-on && !root.dragging && root.thumb-preview && root.thumb-ready: Rectangle {
+        property <length> pad: 0.4 * root.rem-size;
+        property <length> img-w: 240px;
+        property <length> img-h: 135px;
+        width: self.img-w + 2 * self.pad;
+        height: self.img-h + 2.2 * root.rem-size + 2 * self.pad;
+        x: Math.max(0, Math.min(root.width - self.width, root.pointer-at - self.width / 2));
+        y: -self.height - 0.5 * root.rem-size;
+        border-radius: 0.75 * root.rem-size;
+        background: Theme.modal-background;
+        border-width: 1px;
+        border-color: Theme.overlay;
+        clip: true;
+
+        Image {
+            x: parent.pad;
+            y: parent.pad;
+            width: parent.img-w;
+            height: parent.img-h;
+            source: root.thumb-image;
+            image-fit: contain;
+        }
+
+        Text {
+            x: 0;
+            y: parent.pad + parent.img-h;
+            width: parent.width;
+            height: 2.2 * root.rem-size;
+            text: PlayerText.clock(root.pointer-value);
+            font-size: 1.05 * root.rem-size;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.tooltip && root.pointer-on && !root.dragging && !(root.thumb-preview && root.thumb-ready): Rectangle {
         width: tooltip-label.width + 1.6 * root.rem-size;
         height: 2.4 * root.rem-size;
         x: Math.max(0, Math.min(root.width - self.width, root.pointer-at - self.width / 2));

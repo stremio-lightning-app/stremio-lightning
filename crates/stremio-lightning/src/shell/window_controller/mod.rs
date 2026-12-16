@@ -49,6 +49,10 @@ impl WindowController {
         self.policy.borrow_mut().clear_focus_pause();
     }
 
+    pub(crate) fn is_pip_active(&self) -> bool {
+        self.pip.is_active()
+    }
+
     pub(crate) fn toggle_pip(&self, window: &MainWindow, app: &App) -> Option<String> {
         let hint = self.pip.toggle(window, app, self.always_on_top());
         if self.pip.is_active() {

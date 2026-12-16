@@ -1129,9 +1129,9 @@ fn the_window_lists_what_was_logged_and_filters_it() {
             );
             match said {
                 (Some(a), Some(b), Some(c), Some(d))
-                    if a == "3" && b == "1" && c == "3" && d == "1" =>
+                    if a == "4" && b == "2" && c == "3" && d == "1" =>
                 {
-                    Ok("3 built-in plugins, 1 enabled, 3 themes, 1 enabled".to_owned())
+                    Ok("4 built-in plugins, 2 enabled, 3 themes, 1 enabled".to_owned())
                 }
                 _ => Err(format!("the counts are {said:?}")),
             }
@@ -1152,8 +1152,8 @@ fn the_window_lists_what_was_logged_and_filters_it() {
                 find("Enabled plugins").as_deref(),
                 find("Enabled themes").as_deref(),
             ) {
-                (Some("builtin:aniskip"), Some("red.theme.css")) => {
-                    Ok("builtin:aniskip / red.theme.css".to_owned())
+                (Some("builtin:aniskip, builtin:seek-thumbnails"), Some("red.theme.css")) => {
+                    Ok("builtin:aniskip, builtin:seek-thumbnails / red.theme.css".to_owned())
                 }
                 other => Err(format!("the enabled lists are {other:?}")),
             }

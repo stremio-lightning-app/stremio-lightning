@@ -125,6 +125,7 @@ impl Wiring {
         }
         self.clear_discord();
         self.clear_media_controls();
+        self.clear_thumbnails();
         self.set_player_cast_discovery(false);
         if stop_video {
             if let Some(window) = upgraded {
@@ -235,6 +236,7 @@ impl Wiring {
                         hints.filename.clone(),
                     );
                 }
+                self.set_thumbnail_stream(Some(url.to_owned()));
                 self.video.show(true);
                 let _ = self.window.upgrade_in_event_loop(|window| {
                     let ui = window.global::<PlayerUi>();
@@ -246,6 +248,7 @@ impl Wiring {
                 self.player_session.mark_attempted(data.key.clone());
                 self.player_exit_pip();
                 self.clear_media_controls();
+                self.clear_thumbnails();
                 let _ = self.window.upgrade_in_event_loop(move |window| {
                     window
                         .global::<PlayerUi>()

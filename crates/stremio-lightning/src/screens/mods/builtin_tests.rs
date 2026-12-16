@@ -7,7 +7,23 @@ fn builtin_cards_switches_fields_and_submitter_behave_purely() {
     let c = cards(&extras);
     assert_eq!(
         (c.len(), c[0].name.as_str(), c[0].builtin, c[0].has_settings),
-        (3, "AniSkip", true, true)
+        (4, "AniSkip", true, true)
+    );
+    assert_eq!(
+        (
+            c[3].id.as_str(),
+            c[3].name.as_str(),
+            c[3].builtin,
+            c[3].enabled,
+            c[3].has_settings
+        ),
+        (
+            "builtin:seek-thumbnails",
+            "Seekbar Thumbnails",
+            true,
+            true,
+            false
+        )
     );
     assert_eq!(
         (
@@ -62,6 +78,8 @@ fn builtin_cards_switches_fields_and_submitter_behave_purely() {
     );
     assert!(set_enabled(&mut extras, "builtin:video-enhancer", true) && extras.video_enhancer);
     assert!(set_enabled(&mut extras, "builtin:video-enhancer", false) && !extras.video_enhancer);
+    assert!(set_enabled(&mut extras, "builtin:seek-thumbnails", false) && !extras.seek_thumbnails);
+    assert!(set_enabled(&mut extras, "builtin:seek-thumbnails", true) && extras.seek_thumbnails);
     assert!(!set_enabled(&mut extras, "unknown", true));
 
     let f = fields("builtin:aniskip")

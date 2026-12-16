@@ -7,6 +7,7 @@ pub enum BuiltinPluginId {
     AniSkip,
     PauseOnLostFocus,
     VideoEnhancer,
+    SeekThumbnails,
 }
 
 impl BuiltinPluginId {
@@ -16,6 +17,7 @@ impl BuiltinPluginId {
             Self::AniSkip => "builtin:aniskip",
             Self::PauseOnLostFocus => "builtin:pause-on-lost-focus",
             Self::VideoEnhancer => "builtin:video-enhancer",
+            Self::SeekThumbnails => "builtin:seek-thumbnails",
         }
     }
 
@@ -25,6 +27,7 @@ impl BuiltinPluginId {
             "builtin:aniskip" => Some(Self::AniSkip),
             "builtin:pause-on-lost-focus" => Some(Self::PauseOnLostFocus),
             "builtin:video-enhancer" => Some(Self::VideoEnhancer),
+            "builtin:seek-thumbnails" => Some(Self::SeekThumbnails),
             _ => None,
         }
     }
@@ -35,6 +38,7 @@ pub enum Switch {
     SkipIntros,
     PauseOnLostFocus,
     VideoEnhancer,
+    SeekThumbnails,
 }
 
 impl Switch {
@@ -44,6 +48,7 @@ impl Switch {
             Self::SkipIntros => extras.skip_intros,
             Self::PauseOnLostFocus => extras.pause_on_lost_focus,
             Self::VideoEnhancer => extras.video_enhancer,
+            Self::SeekThumbnails => extras.seek_thumbnails,
         }
     }
 
@@ -52,6 +57,7 @@ impl Switch {
             Self::SkipIntros => extras.skip_intros = enabled,
             Self::PauseOnLostFocus => extras.pause_on_lost_focus = enabled,
             Self::VideoEnhancer => extras.video_enhancer = enabled,
+            Self::SeekThumbnails => extras.seek_thumbnails = enabled,
         }
     }
 }

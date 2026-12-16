@@ -64,6 +64,9 @@ export global PlayerUi {
     in-out property <string> skip-start: "";
     in-out property <string> skip-end: "";
     in-out property <string> skip-notice: "";
+    in-out property <bool> seek-thumb-enabled: true;
+    in-out property <image> seek-thumb;
+    in-out property <bool> seek-thumb-ready: false;
 
     callback back();
     callback toggle-fullscreen();
@@ -79,6 +82,8 @@ export global PlayerUi {
     callback vote-skip(string, bool);
     callback seek(float);
     callback seek-by(float);
+    callback seek-hover(float);
+    callback seek-hover-end();
     callback set-volume(float);
     callback toggle-muted();
     callback set-speed(float);

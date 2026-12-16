@@ -10,6 +10,7 @@ fn builtin_plugin_id_round_trips_all_variants() {
         BuiltinPluginId::AniSkip,
         BuiltinPluginId::PauseOnLostFocus,
         BuiltinPluginId::VideoEnhancer,
+        BuiltinPluginId::SeekThumbnails,
     ] {
         assert_eq!(BuiltinPluginId::from_id(id.id()), Some(id));
     }
@@ -30,6 +31,14 @@ fn toggle_effect_maps_builtin_plugins_and_themes_without_string_matching() {
         ModsEffect::ApplyVideoEnhancer {
             disable_shaders: true
         }
+    );
+    assert_eq!(
+        toggle_effect(Kind::Plugin, BuiltinPluginId::SeekThumbnails.id(), true),
+        ModsEffect::ApplySeekThumbnails
+    );
+    assert_eq!(
+        toggle_effect(Kind::Plugin, BuiltinPluginId::SeekThumbnails.id(), false),
+        ModsEffect::ApplySeekThumbnails
     );
     assert_eq!(
         toggle_effect(Kind::Plugin, BuiltinPluginId::PauseOnLostFocus.id(), false),

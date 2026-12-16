@@ -10,10 +10,13 @@ mod engine_tests;
 mod gl;
 mod mpv;
 mod mpv_config;
+mod thumbnails;
+mod thumbnails_sw;
 
 pub(crate) use engine::{PlayerEngine, UNAVAILABLE};
 pub(crate) use gl::is_software_gl_renderer;
 pub(crate) use mpv::MpvSession;
+pub(crate) use thumbnails::{DecodedThumb, ThumbnailWorker};
 
 #[derive(Clone)]
 pub(crate) struct DesiredSettings {
