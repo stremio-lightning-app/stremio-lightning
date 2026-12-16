@@ -122,24 +122,18 @@ impl CastService {
     fn handle_load_failed(&self, reason: String) {
         let retry = {
             let mut inner = self.inner.lock().unwrap();
-            if let Some(active) = inner.active_load.as_mut() {
-                if !active.via_hlsv2 {
+            let pending = inner.active_load.as_mut().and_then(|active| {
+                (!active.via_hlsv2).then(|| {
                     active.via_hlsv2 = true;
-                    inner.playback.state = CastPlaybackState::Buffering;
-                    inner.error = None;
-                    Some((
-                        active.original_req.clone(),
-                        active.device_host,
-                        inner.load_seq,
-                    ))
-                } else {
-                    inner.active_load = None;
-                    inner.playback.loaded = false;
-                    inner.playback.state = CastPlaybackState::Idle;
-                    inner.error = Some(reason);
-                    None
-                }
+                    (active.original_req.clone(), active.device_host)
+                })
+            });
+            if let Some((original_req, device_host)) = pending {
+                inner.playback.state = CastPlaybackState::Buffering;
+                inner.error = None;
+                Some((original_req, device_host, inner.load_seq))
             } else {
+                inner.active_load = None;
                 inner.playback.loaded = false;
                 inner.playback.state = CastPlaybackState::Idle;
                 inner.error = Some(reason);
