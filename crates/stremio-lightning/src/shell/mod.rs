@@ -84,9 +84,13 @@ fn dispatch_media_command(id: u64, cmd: MediaCommand) {
 
 fn dispatch_tray_command(id: u64, window: &MainWindow, cmd: crate::plumbing::tray::TrayCommand) {
     if let Some(wiring) = lookup_shell(id) {
-        wiring
-            .window_ctrl
-            .handle_tray_command(window, &wiring.app, &wiring.video, cmd);
+        wiring.window_ctrl.handle_tray_command(
+            window,
+            &wiring.app,
+            &wiring.video,
+            &wiring.cast,
+            cmd,
+        );
     }
 }
 
@@ -280,7 +284,7 @@ pub(crate) fn attach_with_cast_backend(
         .global::<crate::DetailsUi>()
         .set_wrap_streams(initial_settings.wrap_streams);
 
-    window_ctrl.install_close_handler(window, app.clone(), video.clone());
+    window_ctrl.install_close_handler(window, app.clone(), video.clone(), cast.clone());
     let tray_weak = window.as_weak();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(window) = tray_weak.upgrade() {

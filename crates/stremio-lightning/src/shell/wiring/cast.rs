@@ -26,7 +26,8 @@ pub(crate) fn apply_state(window: &MainWindow, state: &CastState) {
     let ui = window.global::<CastUi>();
     ui.set_scanning(state.scanning);
     ui.set_connecting(state.connecting_device_id.is_some());
-    ui.set_connected(state.connected_device.is_some());
+    let connected = state.connected_device.is_some();
+    ui.set_connected(connected);
     ui.set_connected_device_id(
         state
             .connected_device
@@ -42,6 +43,13 @@ pub(crate) fn apply_state(window: &MainWindow, state: &CastState) {
             .into(),
     );
     ui.set_error(state.error.as_deref().unwrap_or("").into());
+    ui.set_paused(state.playback.state != CastPlaybackState::Playing);
+    let has_media = connected
+        && (state.playback.loaded || state.playback.state == CastPlaybackState::Buffering);
+    ui.set_has_media(has_media);
+    if !connected {
+        ui.set_active_title("".into());
+    }
 
     let connected_id = state.connected_device.as_ref().map(|d| d.id.as_str());
     let connecting_id = state.connecting_device_id.as_deref();
@@ -101,9 +109,12 @@ impl Wiring {
             }
         }
 
-        if now_connected && !was_connected {
-            self.handoff_local_to_cast();
-        } else if !now_connected && was_connected {
+        if now_connected {
+            if !was_connected {
+                self.handoff_local_to_cast();
+            }
+            self.sync_cast_telemetry(&state);
+        } else if was_connected {
             let resume_at =
                 self.cast_leases.last_cast_time_ms.swap(0, Ordering::AcqRel) as f64 / 1000.0;
             self.handoff_cast_to_local(resume_at);
@@ -112,6 +123,7 @@ impl Wiring {
 
     pub(crate) fn load_stream_on_cast(&self, data: &player::Data, url: &str, start_time: f64) {
         let start = start_time.max(0.0);
+        self.cast_sync.reset_for_stream();
         self.cast_leases
             .last_cast_time_ms
             .store((start * 1000.0) as u64, Ordering::Release);
@@ -130,6 +142,9 @@ impl Wiring {
             let ui = window.global::<PlayerUi>();
             ui.set_error("".into());
             ui.set_buffering(true);
+            let cast_ui = window.global::<CastUi>();
+            cast_ui.set_active_title(data.title.clone().into());
+            cast_ui.set_has_media(true);
         }
         let cast = self.cast.clone();
         std::thread::spawn(move || cast.load_media(req));
@@ -171,6 +186,16 @@ impl Wiring {
     }
 
     fn handoff_cast_to_local(&self, resume_at: f64) {
+        let on_player_screen = self.window.upgrade().is_some_and(|w| w.get_playing());
+        if !on_player_screen {
+            self.clear_discord();
+            self.clear_media_controls();
+            self.player_session.reset_for_close();
+            if self.app.player().view().open {
+                player::unload(self.app.runtime());
+            }
+            return;
+        }
         let data = self.app.player().view();
         if !data.open {
             return;
@@ -179,6 +204,14 @@ impl Wiring {
             return;
         };
         self.start_local_playback(&data, &url, resume_at);
+    }
+
+    fn open_cast_player(&self) {
+        if let Some(window) = self.window.upgrade() {
+            if self.app.player().view().open {
+                window.set_playing(true);
+            }
+        }
     }
 
     pub(crate) fn set_player_cast_discovery(&self, active: bool) {
@@ -227,4 +260,10 @@ pub(super) fn wire(window: &MainWindow, wiring: &Wiring) {
 
     let w = wiring.clone();
     ui.on_disconnect(move || w.cast.disconnect());
+
+    let w = wiring.clone();
+    ui.on_toggle_play_pause(move || w.cast.toggle_play_pause());
+
+    let w = wiring.clone();
+    ui.on_open_player(move || w.open_cast_player());
 }

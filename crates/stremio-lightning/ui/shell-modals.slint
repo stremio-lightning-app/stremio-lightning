@@ -1,3 +1,4 @@
+import { CastMiniBar } from "cast-mini-bar.slint";
 import { CastPickerModal, CastUi } from "cast-picker.slint";
 import { Theme } from "theme.slint";
 import { GamepadModal } from "gamepad-modal.slint";
@@ -19,6 +20,7 @@ export global ShellModalsUi {
 
 export component ShellModals inherits Rectangle {
     in property <length> rem-size: 14px;
+    in property <bool> playing: false;
     in property <string> toast;
     in property <bool> share-open: false;
     in property <string> share-link;
@@ -113,6 +115,13 @@ export component ShellModals inherits Rectangle {
                 }
             }
         }
+    }
+
+    if !root.playing && CastUi.connected && CastUi.has-media: CastMiniBar {
+        x: Math.max(1.5 * root.rem-size, (parent.width - self.width) / 2);
+        y: parent.height - self.height - 1.25 * root.rem-size;
+        width: Math.min(36 * root.rem-size, parent.width - 3 * root.rem-size);
+        rem-size: root.rem-size;
     }
 
     // Toast sits last so notifications paint above open modals (e.g. Spotlight catalog limit).

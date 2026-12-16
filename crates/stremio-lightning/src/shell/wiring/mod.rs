@@ -6,6 +6,7 @@
 mod addons;
 mod browse;
 mod cast;
+mod cast_sync;
 mod content_settings;
 mod details;
 mod discord;
@@ -111,6 +112,7 @@ pub(crate) struct Wiring {
     pub(crate) media_controls: Arc<MediaControlsService>,
     pub(crate) cast: Arc<CastService>,
     pub(crate) cast_leases: Arc<cast::CastLeases>,
+    pub(crate) cast_sync: Arc<cast_sync::CastSyncState>,
     pub(crate) gamepad: Arc<crate::plumbing::gamepad::GamepadService>,
     pub(crate) window_ctrl: crate::shell::window_controller::WindowController,
     pub(crate) startup_prefer_x11_for_pip: bool,

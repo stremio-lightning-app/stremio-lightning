@@ -1,0 +1,111 @@
+// Compact bottom "Casting to <Device>" mini-bar shown while browsing outside PlayerScreen.
+import { CastUi } from "cast-picker.slint";
+import { Theme } from "theme.slint";
+
+export component CastMiniBar inherits Rectangle {
+    in property <length> rem-size: 14px;
+
+    height: 4 * root.rem-size;
+    border-radius: 0.75 * root.rem-size;
+    background: Theme.modal-background;
+    drop-shadow-color: Theme.outer-glow;
+    drop-shadow-blur: 14px;
+
+    body-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: "Open casting player";
+        clicked => { CastUi.open-player(); }
+    }
+
+    Image {
+        x: 1.1 * root.rem-size;
+        y: (parent.height - self.height) / 2;
+        width: 1.5 * root.rem-size;
+        height: 1.5 * root.rem-size;
+        source: @image-url("icons/cast.svg");
+        colorize: Theme.accent;
+    }
+
+    Text {
+        x: 3.3 * root.rem-size;
+        y: 0.55 * root.rem-size;
+        width: parent.width - 14.5 * root.rem-size;
+        text: CastUi.active-title != "" ? CastUi.active-title : "Casting";
+        color: Theme.text;
+        font-size: 1 * root.rem-size;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 3.3 * root.rem-size;
+        y: 2.05 * root.rem-size;
+        width: parent.width - 14.5 * root.rem-size;
+        text: "Casting to " + CastUi.connected-device-name;
+        color: Theme.accent;
+        font-size: 0.85 * root.rem-size;
+        font-weight: 500;
+        overflow: elide;
+    }
+
+    // Play / Pause button
+    Rectangle {
+        x: parent.width - 10.6 * root.rem-size;
+        y: (parent.height - self.height) / 2;
+        width: 2.8 * root.rem-size;
+        height: 2.8 * root.rem-size;
+        border-radius: 0.5 * root.rem-size;
+        background: pp-touch.has-hover ? Theme.overlay : transparent;
+
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 1.2 * root.rem-size;
+            height: 1.2 * root.rem-size;
+            source: CastUi.paused ? @image-url("icons/play.svg") : @image-url("icons/pause.svg");
+            colorize: Theme.text;
+        }
+
+        pp-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: CastUi.paused ? "Play" : "Pause";
+            clicked => { CastUi.toggle-play-pause(); }
+        }
+    }
+
+    // Disconnect button
+    Rectangle {
+        x: parent.width - 7.3 * root.rem-size;
+        y: (parent.height - self.height) / 2;
+        width: 6.4 * root.rem-size;
+        height: 2.5 * root.rem-size;
+        border-radius: 0.5 * root.rem-size;
+        background: disc-touch.has-hover ? #e53935aa : #e5393577;
+
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "Disconnect";
+            color: Theme.text;
+            font-size: 0.85 * root.rem-size;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        disc-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Disconnect Cast Device";
+            clicked => { CastUi.disconnect(); }
+        }
+    }
+}
