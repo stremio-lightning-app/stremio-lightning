@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio_rustls::client::TlsStream;
 
 use super::chromecast_tls::{connect_tls, read_msg, send_msg};
+use super::subtitles::CastSubtitleStyle;
 use super::types::{CastDevice, CastEvent, CastLoadRequest, CastPlaybackState, EventSink};
 use super::{wire, wire_media};
 
@@ -24,6 +25,7 @@ pub(super) enum SessionCmd {
     StopMedia,
     SetVolume(f64),
     SetMuted(bool),
+    EditTracksInfo(Vec<i64>, Option<CastSubtitleStyle>),
     Disconnect,
 }
 
@@ -197,6 +199,15 @@ async fn handle_cmd(
         Some(SessionCmd::SetMuted(muted)) => {
             let req_id = st.alloc_req_id();
             let _ = send_msg(writer, &wire_media::set_muted_msg(muted, req_id)).await;
+            false
+        }
+        Some(SessionCmd::EditTracksInfo(ids, style)) => {
+            if let (Some(tid), Some(msid)) = (st.transport_id.clone(), st.media_session_id) {
+                let req_id = st.alloc_req_id();
+                let msg =
+                    wire_media::edit_tracks_info_msg(&tid, msid, &ids, style.as_ref(), req_id);
+                let _ = send_msg(writer, &msg).await;
+            }
             false
         }
     }

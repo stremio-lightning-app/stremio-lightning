@@ -260,7 +260,7 @@ pub fn build_hlsv2_url(
     build_hlsv2_url_with(&resolved_base, media_url, None)
 }
 
-fn stream_session_id(media_url: &str) -> String {
+pub(super) fn stream_session_id(media_url: &str) -> String {
     let digest = Sha1::digest(media_url.as_bytes());
     let mut hex = String::with_capacity(16);
     for byte in &digest[..8] {

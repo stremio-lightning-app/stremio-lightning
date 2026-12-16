@@ -18,6 +18,9 @@ export global CastUi {
     in property <string> connected-device-id: "";
     in property <string> connected-device-name: "";
     in property <string> error: "";
+    in property <string> active-title: "";
+    in property <bool> has-media: false;
+    in property <bool> paused: true;
     in property <[CastDeviceData]> devices: [];
 
     callback open-picker();
@@ -25,6 +28,8 @@ export global CastUi {
     callback refresh();
     callback connect(string);
     callback disconnect();
+    callback toggle-play-pause();
+    callback open-player();
 }
 
 component CastDeviceRow inherits Rectangle {

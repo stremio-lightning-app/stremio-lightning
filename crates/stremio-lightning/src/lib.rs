@@ -96,7 +96,7 @@ pub fn boot(data_dir: std::path::PathBuf) -> Result<Booted, Box<dyn std::error::
     let tokio = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let backend = Arc::new(plumbing::casting::chromecast::ChromecastBackend::new(
+    let backend = Arc::new(plumbing::casting::composite::CompositeCastBackend::new(
         tokio.handle().clone(),
     ));
     boot_inner(data_dir, tokio, backend)

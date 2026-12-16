@@ -90,7 +90,7 @@ impl Wiring {
         }
     }
 
-    fn ended(&self) {
+    pub(super) fn ended(&self) {
         player::ended(self.app.runtime());
         let binge = self
             .app
@@ -138,6 +138,13 @@ impl Wiring {
     }
 
     pub(super) fn player_back(&self) {
+        if self.cast.is_connected() {
+            self.player_exit_pip();
+            if let Some(window) = self.window.upgrade() {
+                window.set_playing(false);
+            }
+            return;
+        }
         self.teardown_player_session(true);
     }
 

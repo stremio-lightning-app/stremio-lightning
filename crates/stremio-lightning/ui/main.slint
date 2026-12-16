@@ -284,11 +284,11 @@ export component MainWindow inherits Window {
         rem-size: root.rem-size;
     }
 
-    // Overlays declared last so they paint above every screen and take presses first.
     ShellModals {
         width: 100%;
         height: 100%;
         rem-size: root.rem-size;
+        playing: root.playing;
         toast: root.toast;
         share-open: root.share-open;
         share-link: root.share-link;

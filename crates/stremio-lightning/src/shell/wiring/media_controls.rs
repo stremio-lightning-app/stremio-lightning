@@ -45,13 +45,18 @@ impl Wiring {
                 return;
             }
             MediaCommand::Quit => {
+                self.cast.disconnect();
                 self.window_ctrl.clear_tray_for_exit();
                 let _ = slint::quit_event_loop();
                 return;
             }
             MediaCommand::SetVolume(v) => {
                 let clamped = v.clamp(0.0, 1.0);
-                if clamped > 0.0 && self.video.status().muted == Some(true) {
+                if self.cast.is_connected() {
+                    if clamped > 0.0 && self.cast.state().playback.muted {
+                        self.cast.set_muted(false);
+                    }
+                } else if clamped > 0.0 && self.video.status().muted == Some(true) {
                     let _ = self.video.set_muted(false);
                 }
                 self.player_set_volume((clamped * 100.0) as f32);
@@ -68,10 +73,18 @@ impl Wiring {
         match cmd {
             MediaCommand::Play => {
                 self.window_ctrl.clear_focus_pause();
-                let _ = self.video.set_paused(false);
+                if self.cast.is_connected() {
+                    self.cast.play();
+                } else {
+                    let _ = self.video.set_paused(false);
+                }
             }
             MediaCommand::Pause => {
-                let _ = self.video.set_paused(true);
+                if self.cast.is_connected() {
+                    self.cast.pause();
+                } else {
+                    let _ = self.video.set_paused(true);
+                }
             }
             MediaCommand::PlayPause => {
                 if self.video.status().paused.unwrap_or(true) {

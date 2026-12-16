@@ -10,7 +10,7 @@ use slint::ComponentHandle;
 
 use crate::app::{App, AppNotice};
 use crate::plumbing::casting::{
-    chromecast::ChromecastBackend, CastBackend, CastService, CastState,
+    composite::CompositeCastBackend, CastBackend, CastService, CastState,
 };
 use crate::plumbing::media_controls::{MediaCommand, MediaControlsService};
 use crate::plumbing::stream_server::Supervisor;
@@ -84,9 +84,13 @@ fn dispatch_media_command(id: u64, cmd: MediaCommand) {
 
 fn dispatch_tray_command(id: u64, window: &MainWindow, cmd: crate::plumbing::tray::TrayCommand) {
     if let Some(wiring) = lookup_shell(id) {
-        wiring
-            .window_ctrl
-            .handle_tray_command(window, &wiring.app, &wiring.video, cmd);
+        wiring.window_ctrl.handle_tray_command(
+            window,
+            &wiring.app,
+            &wiring.video,
+            &wiring.cast,
+            cmd,
+        );
     }
 }
 
@@ -119,7 +123,7 @@ pub(crate) fn dispatch_dropped_file(id: u64, window: &MainWindow, path: std::pat
 /// Attaches the desktop window, winit host, themes, video host, stream server, and callbacks to
 /// `app`, wiring `AppNotice` push notifications so zero polling timers are needed.
 pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::Handle) -> u64 {
-    let backend = Arc::new(ChromecastBackend::new(tokio.clone()));
+    let backend = Arc::new(CompositeCastBackend::new(tokio.clone()));
     attach_with_cast_backend(window, app, tokio, backend)
 }
 
@@ -280,7 +284,7 @@ pub(crate) fn attach_with_cast_backend(
         .global::<crate::DetailsUi>()
         .set_wrap_streams(initial_settings.wrap_streams);
 
-    window_ctrl.install_close_handler(window, app.clone(), video.clone());
+    window_ctrl.install_close_handler(window, app.clone(), video.clone(), cast.clone());
     let tray_weak = window.as_weak();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(window) = tray_weak.upgrade() {

@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::subtitles::{CastSubtitleStyle, CastSubtitleTrack};
 use super::transcode::StreamMetadata;
 
 /// Google's Default Media Receiver application ID.
@@ -49,6 +50,7 @@ pub struct CastLoadRequest {
     pub start_time: f64,
     pub metadata: StreamMetadata,
     pub server_base_url: Option<String>,
+    pub subtitle: Option<CastSubtitleTrack>,
 }
 
 /// Remote media player state reported by the Cast Device.
@@ -70,6 +72,7 @@ pub struct CastMediaStatus {
     pub duration: f64,
     pub volume: f64,
     pub muted: bool,
+    pub ended: bool,
 }
 
 impl Default for CastMediaStatus {
@@ -81,6 +84,7 @@ impl Default for CastMediaStatus {
             duration: 0.0,
             volume: 100.0,
             muted: false,
+            ended: false,
         }
     }
 }
@@ -139,4 +143,9 @@ pub trait CastBackend: Send + Sync + 'static {
     fn stop_media(&self) -> Result<(), String>;
     fn set_volume(&self, level_0_to_100: f64) -> Result<(), String>;
     fn set_muted(&self, muted: bool) -> Result<(), String>;
+    fn set_active_tracks(
+        &self,
+        active_track_ids: Vec<i64>,
+        style: Option<CastSubtitleStyle>,
+    ) -> Result<(), String>;
 }

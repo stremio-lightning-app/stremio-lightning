@@ -377,3 +377,124 @@ fn direct_play_load_error_auto_retries_via_hlsv2_against_local_server() {
     drop(booted);
     let _ = std::fs::remove_dir_all(&data_dir);
 }
+
+#[test]
+fn leaving_player_while_casting_shows_mini_bar_and_disconnects_without_reopening_player() {
+    i_slint_backend_testing::init_integration_test_with_mock_time();
+    let backend = FakeCastBackend::new();
+    let data_dir = temp_dir("minibar");
+    let booted = stremio_lightning::boot_with_cast_backend(data_dir.clone(), backend.clone())
+        .expect("app boots with fake cast backend");
+    ui_driver::pump_for(&booted.window);
+    let cast_ui = booted.window.global::<CastUi>();
+    let player_ui = booted.window.global::<PlayerUi>();
+
+    cast_ui.invoke_open_picker();
+    backend.emit(CastEvent::DeviceFound(sample_chromecast(
+        "cc-living",
+        "Living Room TV",
+    )));
+    ui_driver::pump(Duration::from_millis(20));
+    cast_ui.invoke_connect("cc-living".into());
+    ui_driver::pump(Duration::from_millis(20));
+
+    dispatch_player_stream(&booted, "https://cdn.example.com/movie.mp4");
+    pump_until("cast stream loaded", || {
+        !backend.loaded_requests().is_empty() && player_ui.get_loaded()
+    });
+    assert!(booted.window.get_playing());
+
+    // Navigating back from Player keeps remote playback running and reveals mini-bar.
+    player_ui.invoke_back();
+    ui_driver::pump(Duration::from_millis(20));
+    assert!(!booted.window.get_playing());
+    assert!(cast_ui.get_connected());
+    assert!(cast_ui.get_has_media());
+    assert_eq!(backend.stop_media_calls(), 0);
+    assert!(
+        ui_driver::texts(&booted.window)
+            .iter()
+            .any(|t| t == "Casting to Living Room TV"),
+        "Bottom mini-bar should show Casting to Living Room TV"
+    );
+
+    // Mini-bar play/pause controls remote playback.
+    cast_ui.invoke_toggle_play_pause();
+    ui_driver::pump(Duration::from_millis(20));
+    assert_eq!(backend.pause_calls(), 1);
+    assert!(cast_ui.get_paused());
+
+    // Clicking mini-bar reopens Player screen.
+    cast_ui.invoke_open_player();
+    ui_driver::pump(Duration::from_millis(20));
+    assert!(booted.window.get_playing());
+
+    // Back out again and disconnect from mini-bar: Player screen stays closed.
+    player_ui.invoke_back();
+    ui_driver::pump(Duration::from_millis(20));
+    assert!(!booted.window.get_playing());
+    cast_ui.invoke_disconnect();
+    ui_driver::pump(Duration::from_millis(20));
+    assert_eq!(backend.disconnect_calls(), 1);
+    assert!(!cast_ui.get_connected());
+    assert!(!booted.window.get_playing());
+
+    drop(booted);
+    let _ = std::fs::remove_dir_all(&data_dir);
+}
+
+#[test]
+fn remote_ended_event_and_new_stream_during_cast_session_route_cleanly() {
+    i_slint_backend_testing::init_integration_test_with_mock_time();
+    let backend = FakeCastBackend::new();
+    let data_dir = temp_dir("remote-sync");
+    let booted = stremio_lightning::boot_with_cast_backend(data_dir.clone(), backend.clone())
+        .expect("app boots with fake cast backend");
+    ui_driver::pump_for(&booted.window);
+    let cast_ui = booted.window.global::<CastUi>();
+    let player_ui = booted.window.global::<PlayerUi>();
+
+    cast_ui.invoke_open_picker();
+    backend.emit(CastEvent::DeviceFound(sample_chromecast(
+        "cc-living",
+        "Living Room TV",
+    )));
+    ui_driver::pump(Duration::from_millis(20));
+    cast_ui.invoke_connect("cc-living".into());
+    ui_driver::pump(Duration::from_millis(20));
+
+    dispatch_player_stream(&booted, "https://cdn.example.com/ep1.mp4");
+    pump_until("first cast stream loaded", || {
+        backend.loaded_requests().len() == 1 && player_ui.get_loaded()
+    });
+
+    // Picking a second stream while casting routes directly to the Cast Device.
+    dispatch_player_stream(&booted, "https://cdn.example.com/ep2.mp4");
+    pump_until("second cast stream loaded", || {
+        backend.loaded_requests().len() == 2
+    });
+    assert_eq!(
+        backend.loaded_requests()[1].url,
+        "https://cdn.example.com/ep2.mp4"
+    );
+
+    // Remote MediaStatus FINISHED dispatches Ended cleanly.
+    backend.emit(CastEvent::MediaStatus(
+        stremio_lightning::plumbing::casting::CastMediaStatus {
+            loaded: false,
+            state: stremio_lightning::plumbing::casting::CastPlaybackState::Idle,
+            time: 120.0,
+            duration: 120.0,
+            volume: 100.0,
+            muted: false,
+            ended: true,
+        },
+    ));
+    pump_until(
+        "player exits after remote ended with no next episode",
+        || !booted.window.get_playing(),
+    );
+
+    drop(booted);
+    let _ = std::fs::remove_dir_all(&data_dir);
+}

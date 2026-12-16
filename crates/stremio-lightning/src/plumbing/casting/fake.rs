@@ -3,11 +3,13 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+use super::subtitles::CastSubtitleStyle;
 use super::{
     CastBackend, CastDevice, CastEvent, CastLoadRequest, CastMediaStatus, CastPlaybackState,
     EventSink,
 };
 
+#[derive(Default)]
 struct FakeState {
     sink: Option<EventSink>,
     discovery_starts: usize,
@@ -21,6 +23,7 @@ struct FakeState {
     stop_media_calls: usize,
     volume_calls: Vec<f64>,
     mute_calls: Vec<bool>,
+    active_tracks_calls: Vec<Vec<i64>>,
     fail_discovery: Option<String>,
     fail_connect: Option<String>,
     fail_loads: VecDeque<String>,
@@ -28,26 +31,11 @@ struct FakeState {
     playback: CastMediaStatus,
 }
 
-impl Default for FakeState {
-    fn default() -> Self {
+impl FakeState {
+    fn new() -> Self {
         Self {
-            sink: None,
-            discovery_starts: 0,
-            discovery_stops: 0,
-            connected_calls: Vec::new(),
-            disconnect_calls: 0,
-            loaded_requests: Vec::new(),
-            play_calls: 0,
-            pause_calls: 0,
-            seek_calls: Vec::new(),
-            stop_media_calls: 0,
-            volume_calls: Vec::new(),
-            mute_calls: Vec::new(),
-            fail_discovery: None,
-            fail_connect: None,
-            fail_loads: VecDeque::new(),
             auto_connect: true,
-            playback: CastMediaStatus::default(),
+            ..Self::default()
         }
     }
 }
@@ -60,7 +48,7 @@ pub struct FakeCastBackend {
 impl FakeCastBackend {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            state: Mutex::new(FakeState::default()),
+            state: Mutex::new(FakeState::new()),
         })
     }
 
@@ -134,6 +122,10 @@ impl FakeCastBackend {
 
     pub fn mute_calls(&self) -> Vec<bool> {
         self.state.lock().unwrap().mute_calls.clone()
+    }
+
+    pub fn active_tracks_calls(&self) -> Vec<Vec<i64>> {
+        self.state.lock().unwrap().active_tracks_calls.clone()
     }
 }
 
@@ -282,6 +274,19 @@ impl CastBackend for FakeCastBackend {
         if let Some(cb) = sink {
             cb(CastEvent::VolumeChanged { volume, muted });
         }
+        Ok(())
+    }
+
+    fn set_active_tracks(
+        &self,
+        active_track_ids: Vec<i64>,
+        _style: Option<CastSubtitleStyle>,
+    ) -> Result<(), String> {
+        self.state
+            .lock()
+            .unwrap()
+            .active_tracks_calls
+            .push(active_track_ids);
         Ok(())
     }
 }

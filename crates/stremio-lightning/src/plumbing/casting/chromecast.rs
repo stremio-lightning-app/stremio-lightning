@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::chromecast_session::{emit_to, run_cast_session, SessionCmd};
+use super::subtitles::CastSubtitleStyle;
 use super::{CastBackend, CastDevice, CastEvent, CastLoadRequest, CastProtocol, EventSink};
 
 const MDNS_SERVICE_TYPE: &str = "_googlecast._tcp.local.";
@@ -163,6 +164,14 @@ impl CastBackend for ChromecastBackend {
 
     fn set_muted(&self, muted: bool) -> Result<(), String> {
         self.send_cmd(SessionCmd::SetMuted(muted))
+    }
+
+    fn set_active_tracks(
+        &self,
+        active_track_ids: Vec<i64>,
+        style: Option<CastSubtitleStyle>,
+    ) -> Result<(), String> {
+        self.send_cmd(SessionCmd::EditTracksInfo(active_track_ids, style))
     }
 }
 

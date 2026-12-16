@@ -16,6 +16,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::{Window, WindowLevel};
 
 use crate::app::App;
+use crate::plumbing::casting::CastService;
 use crate::plumbing::tray::{TrayCommand, TrayHandle};
 use crate::shell::focus_playback::FocusContext;
 use crate::shell::pip::PipController;
@@ -150,6 +151,7 @@ impl WindowController {
         window: &MainWindow,
         app: Arc<App>,
         video: VideoPlayer,
+        cast: Arc<CastService>,
     ) {
         let weak = window.as_weak();
         let ctrl = self.clone();
@@ -162,6 +164,7 @@ impl WindowController {
                 settings.pause_on_minimize,
             ) {
                 CloseDecision::Quit => {
+                    cast.disconnect();
                     *ctrl.tray.borrow_mut() = None;
                     let _ = slint::quit_event_loop();
                 }
@@ -208,6 +211,7 @@ impl WindowController {
         window: &MainWindow,
         app: &App,
         video: &VideoPlayer,
+        cast: &CastService,
         cmd: TrayCommand,
     ) {
         match cmd {
@@ -258,6 +262,7 @@ impl WindowController {
                 }
             }
             TrayCommand::Quit => {
+                cast.disconnect();
                 self.clear_tray_for_exit();
                 let _ = slint::quit_event_loop();
             }
