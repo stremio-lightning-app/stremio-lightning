@@ -11,6 +11,7 @@ mod gl;
 mod mpv;
 mod mpv_config;
 mod thumbnails;
+mod thumbnails_cache;
 mod thumbnails_sw;
 
 pub(crate) use engine::{PlayerEngine, UNAVAILABLE};
