@@ -40,6 +40,15 @@ fn sample_chromecast(id: &str, name: &str) -> CastDevice {
     }
 }
 
+fn pump_until(mut ready: impl FnMut() -> bool) {
+    for _ in 0..25 {
+        if ready() {
+            return;
+        }
+        ui_driver::pump(Duration::from_millis(20));
+    }
+}
+
 fn dispatch_player_stream(booted: &stremio_lightning::Booted, url: &str) {
     let stream = Stream {
         source: StreamSource::Url {
@@ -169,8 +178,7 @@ fn active_cast_session_loads_video_shows_casting_overlay_and_routes_controls() {
 
     // Opening a Video routes directly to the Cast Device instead of libmpv.
     dispatch_player_stream(&booted, "https://cdn.example.com/movie.mp4");
-    ui_driver::pump(Duration::from_millis(40));
-    ui_driver::pump(Duration::from_millis(40));
+    pump_until(|| !backend.loaded_requests().is_empty() && player_ui.get_loaded());
 
     let loads = backend.loaded_requests();
     assert_eq!(loads.len(), 1);
@@ -228,7 +236,9 @@ fn connecting_while_playing_exits_pip_and_hands_off_to_cast_device() {
 
     // Open a Video locally and enter PiP before connecting to Chromecast.
     dispatch_player_stream(&booted, "https://cdn.example.com/episode.mp4");
-    ui_driver::pump(Duration::from_millis(40));
+    pump_until(|| booted.window.get_playing());
+    // Clear headless mpv unavailability error so PiP toggle is permitted.
+    player_ui.set_error("".into());
     player_ui.set_loaded(true);
     player_ui.invoke_toggle_pip();
     ui_driver::pump(Duration::from_millis(20));
@@ -242,7 +252,7 @@ fn connecting_while_playing_exits_pip_and_hands_off_to_cast_device() {
     )));
     ui_driver::pump(Duration::from_millis(20));
     cast_ui.invoke_connect("cc-living".into());
-    ui_driver::pump(Duration::from_millis(40));
+    pump_until(|| cast_ui.get_connected() && !backend.loaded_requests().is_empty());
 
     assert!(cast_ui.get_connected());
     assert!(!player_ui.get_pip());
