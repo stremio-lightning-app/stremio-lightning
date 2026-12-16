@@ -69,7 +69,7 @@ pub(crate) struct SwMpvRenderer {
 
 impl SwMpvRenderer {
     pub(crate) fn open() -> Result<Self, String> {
-        let mpv = Mpv::with_initializer(|init| {
+        let mut mpv = Mpv::with_initializer(|init| {
             init.set_property("vo", "libmpv")?;
             init.set_property("aid", "no")?;
             init.set_property("sid", "no")?;
