@@ -4,6 +4,7 @@
 //! Every module in this folder reports plain values and never Slint types or window
 //! properties, so a screen can use it without knowing it exists.
 
+pub mod casting;
 pub mod clipboard;
 pub mod deep_link;
 pub(crate) mod diagnostics;

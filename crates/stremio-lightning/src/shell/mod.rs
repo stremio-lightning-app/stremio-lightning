@@ -9,6 +9,9 @@ use std::sync::Arc;
 use slint::ComponentHandle;
 
 use crate::app::{App, AppNotice};
+use crate::plumbing::casting::{
+    chromecast::ChromecastBackend, CastBackend, CastService, CastState,
+};
 use crate::plumbing::media_controls::{MediaCommand, MediaControlsService};
 use crate::plumbing::stream_server::Supervisor;
 use crate::MainWindow;
@@ -95,6 +98,12 @@ fn dispatch_tray_spawn(id: u64, window: &MainWindow) {
     }
 }
 
+fn dispatch_cast_state(id: u64, state: CastState) {
+    if let Some(wiring) = lookup_shell(id) {
+        wiring.apply_cast_state(state);
+    }
+}
+
 pub(crate) fn dispatch_deep_links(id: u64, window: &MainWindow, targets: &[String]) {
     if let Some(wiring) = lookup_shell(id) {
         deep_link::handle_targets(window, &wiring, targets);
@@ -110,6 +119,16 @@ pub(crate) fn dispatch_dropped_file(id: u64, window: &MainWindow, path: std::pat
 /// Attaches the desktop window, winit host, themes, video host, stream server, and callbacks to
 /// `app`, wiring `AppNotice` push notifications so zero polling timers are needed.
 pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::Handle) -> u64 {
+    let backend = Arc::new(ChromecastBackend::new(tokio.clone()));
+    attach_with_cast_backend(window, app, tokio, backend)
+}
+
+pub(crate) fn attach_with_cast_backend(
+    window: &MainWindow,
+    app: Arc<App>,
+    tokio: tokio::runtime::Handle,
+    cast_backend: Arc<dyn CastBackend>,
+) -> u64 {
     theme_apply::apply_and_record(
         window,
         app.data_dir(),
@@ -136,6 +155,7 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
             }
         }))
     };
+    let cast = CastService::new(cast_backend);
     let gamepad = gamepad::spawn(window, app.clone(), focused.clone(), tokio.clone());
     let wiring = Rc::new(wiring::Wiring::new(
         window.as_weak(),
@@ -144,11 +164,18 @@ pub(crate) fn attach(window: &MainWindow, app: Arc<App>, tokio: tokio::runtime::
         server.clone(),
         tokio,
         media_controls.clone(),
+        cast.clone(),
         gamepad,
         window_ctrl.clone(),
     ));
     let shell_id = register_shell(&wiring);
     media_shell_id.store(shell_id, Ordering::Release);
+    {
+        let weak = window.as_weak();
+        cast.set_listener(move |state| {
+            let _ = weak.upgrade_in_event_loop(move |_| dispatch_cast_state(shell_id, state));
+        });
+    }
     wiring::wire(window, (*wiring).clone());
 
     {

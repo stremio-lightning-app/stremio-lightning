@@ -119,6 +119,7 @@ impl Wiring {
         }
         self.clear_discord();
         self.clear_media_controls();
+        self.set_player_cast_discovery(false);
         if stop_video {
             if let Some(window) = upgraded {
                 window.global::<PlayerUi>().set_error("".into());
@@ -192,6 +193,7 @@ impl Wiring {
             return;
         }
         self.sync_media_controls_stream(&data);
+        self.set_player_cast_discovery(true);
         if !self.player_session.should_open_stream(&data.key) {
             return;
         }
