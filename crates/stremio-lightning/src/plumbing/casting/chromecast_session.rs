@@ -139,13 +139,13 @@ async fn handle_cmd(
 ) -> bool {
     match cmd {
         None | Some(SessionCmd::Disconnect) => {
-            if let (Some(tid), Some(msid)) = (st.transport_id.as_deref(), st.media_session_id) {
+            if let (Some(tid), Some(msid)) = (st.transport_id.clone(), st.media_session_id) {
                 let req_id = st.alloc_req_id();
-                let _ = send_msg(writer, &wire_media::stop_media_msg(tid, msid, req_id)).await;
+                let _ = send_msg(writer, &wire_media::stop_media_msg(&tid, msid, req_id)).await;
             }
-            if let Some(sid) = st.session_id.as_deref() {
+            if let Some(sid) = st.session_id.clone() {
                 let req_id = st.alloc_req_id();
-                let _ = send_msg(writer, &wire::stop_app_msg(sid, req_id)).await;
+                let _ = send_msg(writer, &wire::stop_app_msg(&sid, req_id)).await;
             }
             let _ = send_msg(writer, &wire::close_msg(wire::RECEIVER_ID)).await;
             true
