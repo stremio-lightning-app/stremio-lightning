@@ -1,19 +1,20 @@
-//! Thin Slint/async shell adapter over `screens::player::skip::SkipSession` (tick, fetch, overlay).
+//! Thin Slint/async shell adapter over `PlayerSession` AniSkip tick, fetch, and overlay.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 use stremio_core::models::common::Loadable;
 
 use super::player_skip_panel::apply_fetched_skip;
-use super::{Playback, Wiring};
+use super::Wiring;
 use crate::plumbing::{logs, skip};
-use crate::screens::player::skip::{format_rates_listing, kind_label, FetchPlan, SkipSession};
+use crate::screens::player::skip::{format_rates_listing, kind_label, FetchPlan};
+use crate::shell::player_session::PlayerSession;
 use crate::{MainWindow, PlayerUi};
 
 impl Wiring {
     pub(super) fn clear_skip(&self, window: Option<&MainWindow>, close_menu: bool) {
-        self.skip.lock().unwrap().clear();
+        self.player_session.skip().lock().unwrap().clear();
         if let Some(window) = window {
             reset_skip_window(window, close_menu);
         }
@@ -21,7 +22,7 @@ impl Wiring {
 
     pub(super) fn clear_skip_if_needed(&self, window: Option<&MainWindow>) {
         let has_skip = window.is_some_and(|w| w.global::<PlayerUi>().get_menu() == "skip") || {
-            let s = self.skip.lock().unwrap();
+            let s = self.player_session.skip().lock().unwrap();
             s.has_state().0 || !s.seeded.is_empty() || !s.kind.is_empty() || s.auto_times.is_some()
         };
         if has_skip {
@@ -37,10 +38,10 @@ impl Wiring {
         duration: f64,
     ) {
         let skip_wanted = self.app.local_settings().read().skip_intros;
-        let rates_wanted = skip_wanted || *self.skip_submit.lock().unwrap();
+        let rates_wanted = skip_wanted || self.player_session.skip_submit_shown();
         let target = self.skip_target();
         if !rates_wanted {
-            let (had_any, had_segments) = self.skip.lock().unwrap().has_state();
+            let (had_any, had_segments) = self.player_session.skip().lock().unwrap().has_state();
             if had_segments {
                 self.app.logs().record(
                     logs::Source::App,
@@ -55,7 +56,12 @@ impl Wiring {
         } else if loaded && duration > 0.0 {
             if let Some((video, meta_id, season, episode)) = target.as_ref() {
                 let length = duration.round() as u64;
-                let plan = self.skip.lock().unwrap().prepare_fetch(video, length);
+                let plan = self
+                    .player_session
+                    .skip()
+                    .lock()
+                    .unwrap()
+                    .prepare_fetch(video, length);
                 if let FetchPlan::Fetch {
                     generation,
                     reset_window,
@@ -75,20 +81,25 @@ impl Wiring {
                         skip_wanted,
                     );
                 }
-            } else if self.skip.lock().unwrap().has_state().0 {
+            } else if self.player_session.skip().lock().unwrap().has_state().0 {
                 self.clear_skip(Some(window), false);
             }
         }
 
         let same_video = loaded
-            && target
-                .as_ref()
-                .is_some_and(|(v, ..)| self.skip.lock().unwrap().is_for(Some(v.as_str())));
-        let diff =
-            self.skip
-                .lock()
-                .unwrap()
-                .evaluate_overlay(time, duration, same_video, skip_wanted);
+            && target.as_ref().is_some_and(|(v, ..)| {
+                self.player_session
+                    .skip()
+                    .lock()
+                    .unwrap()
+                    .is_for(Some(v.as_str()))
+            });
+        let diff = self.player_session.skip().lock().unwrap().evaluate_overlay(
+            time,
+            duration,
+            same_video,
+            skip_wanted,
+        );
         if let Some(had) = diff.total_changed {
             self.app.logs().record(
                 logs::Source::App,
@@ -141,15 +152,14 @@ impl Wiring {
                 "Asking AniSkip for {meta_id} season {season} episode {episode} ({duration:.0}s)"
             ),
         );
-        let (playback, skip, logs_h, skip_client, weak) = (
-            Arc::clone(&self.playback),
-            Arc::clone(&self.skip),
+        let (session, logs_h, weak) = (
+            self.player_session.clone(),
             Arc::clone(self.app.logs()),
-            Arc::clone(&self.skip_client),
             self.window.clone(),
         );
         self.handle.spawn(async move {
-            let found = skip_client
+            let found = session
+                .skip_client()
                 .rates(&skip::EpisodeKey {
                     meta_id: &meta_id,
                     season,
@@ -171,22 +181,23 @@ impl Wiring {
                     ),
                 },
             );
-            let accepted =
-                skip.lock()
-                    .unwrap()
-                    .accept_rates(generation, &for_video, length, true, found.clone());
+            let accepted = session
+                .skip()
+                .lock()
+                .unwrap()
+                .accept_rates(generation, &for_video, length, true, found.clone());
             if accepted {
-                let playhead = playback.lock().map(|p| p.time).unwrap_or_default();
+                let playhead = session.time();
                 let _ = weak.upgrade_in_event_loop(move |window| {
-                    sync_skip_overlay(&window, &skip, &playback, generation, duration, skip_wanted);
-                    apply_fetched_skip(&window, &skip, &found, playhead);
+                    sync_skip_overlay(&window, &session, generation, duration, skip_wanted);
+                    apply_fetched_skip(&window, session.skip(), &found, playhead);
                 });
             }
         });
     }
 
     pub(super) fn skip_target(&self) -> Option<(String, String, u32, u32)> {
-        let loaded = self.player_loaded.lock().unwrap().clone();
+        let loaded = self.player_session.loaded_key();
         let latest_player = self.app.player().view();
         if loaded.is_empty() || loaded != latest_player.key {
             return None;
@@ -217,8 +228,13 @@ impl Wiring {
     }
 
     pub(super) fn player_skip(&self) {
-        let time = self.playback.lock().unwrap().time;
-        let target = self.skip.lock().unwrap().skip_seek_target(time);
+        let time = self.player_session.time();
+        let target = self
+            .player_session
+            .skip()
+            .lock()
+            .unwrap()
+            .skip_seek_target(time);
         if let Some(target) = target {
             self.player_seek(target);
         }
@@ -254,17 +270,17 @@ pub(super) fn reset_skip_window(window: &MainWindow, close_menu: bool) {
 
 pub(super) fn sync_skip_overlay(
     window: &MainWindow,
-    skip: &Mutex<SkipSession>,
-    playback: &Mutex<Playback>,
+    session: &PlayerSession,
     generation: u64,
     duration: f64,
     skip_wanted: bool,
 ) {
-    let time = playback.lock().map(|p| p.time).unwrap_or_default();
-    let Some((visible, marks_changed)) =
-        skip.lock()
-            .unwrap()
-            .sync_overlay_for_generation(generation, time, duration, skip_wanted)
+    let time = session.time();
+    let Some((visible, marks_changed)) = session
+        .skip()
+        .lock()
+        .unwrap()
+        .sync_overlay_for_generation(generation, time, duration, skip_wanted)
     else {
         return;
     };

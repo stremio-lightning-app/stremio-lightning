@@ -1,119 +1,20 @@
-//! Player audio and subtitle track synchronization, language browsing, and style steppers.
+//! Player audio and subtitle track UI adapter over `PlayerSession`.
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::Wiring;
-use crate::screens::player::{
-    self, auto_subtitle, browsed_language, Subtitle, SubtitleChoice, SubtitleTrackFacts,
-};
+use crate::screens::player;
 use crate::shell;
-use crate::{MainWindow, PlayerUi};
-
-fn track_info_of(track: &crate::plumbing::player::Track) -> player::TrackInfo {
-    player::TrackInfo {
-        id: track.id.clone(),
-        title: track.title.clone(),
-        language: track.language.clone(),
-        selected: track.selected,
-        external: track.external,
-    }
-}
-
-/// The track lists the window was last given, so the same list is not handed over again and again.
-#[derive(Clone, Default, PartialEq)]
-pub(crate) struct ShownTracks {
-    audio: Vec<crate::plumbing::player::Track>,
-    subtitles: Vec<crate::plumbing::player::Track>,
-    candidates: Vec<Subtitle>,
-    languages: Vec<(String, String)>,
-    active_language: String,
-    browsed_language: String,
-}
+use crate::shell::player_session::state::track_info_of;
+use crate::shell::player_session::ShownTracks;
+use crate::PlayerUi;
 
 impl Wiring {
-    pub(super) fn sync_tracks_on_tick(
-        &self,
-        window: &MainWindow,
-        status: &crate::plumbing::player::Status,
-    ) {
-        let candidates = self.app.player().view().subtitles.clone();
-        let active_language = status
-            .subtitles
-            .iter()
-            .find(|track| track.selected)
-            .map(|track| track.language.clone())
-            .unwrap_or_default();
-        let track_infos: Vec<player::TrackInfo> =
-            status.subtitles.iter().map(track_info_of).collect();
-        let shown = ShownTracks {
-            audio: status.audio.clone(),
-            subtitles: status.subtitles.clone(),
-            candidates: candidates.clone(),
-            languages: player::subtitle_languages(
-                &track_infos,
-                &candidates,
-                &[
-                    self.subtitles_language().as_str(),
-                    self.interface_language().as_str(),
-                ],
-            ),
-            active_language: active_language.clone(),
-            browsed_language: browsed_language(
-                self.browsed_language.lock().unwrap().as_str(),
-                &active_language,
-            ),
-        };
-        let changed = {
-            let mut last = self.shown_tracks.lock().unwrap();
-            if *last == shown {
-                None
-            } else {
-                *last = shown.clone();
-                Some(shown)
-            }
-        };
-        if let Some(shown) = changed {
-            self.emit_tracks(&shown);
-        }
-        let ui = window.global::<PlayerUi>();
-        ui.set_subtitles_enabled(status.subtitles.iter().any(|track| track.selected));
-        ui.set_subtitles_size((status.subtitles_scale * 100.0) as f32);
-        ui.set_subtitles_offset((status.subtitles_delay * 1000.0) as f32);
-        ui.set_subtitles_position(self.video.subtitles_vertical_offset() as f32);
-
-        if status.loaded && !status.subtitles.is_empty() {
-            let applied = {
-                let mut applied = self.subtitle_auto.lock().unwrap();
-                if *applied {
-                    true
-                } else {
-                    *applied = true;
-                    false
-                }
-            };
-            if !applied {
-                let facts: Vec<SubtitleTrackFacts> = status
-                    .subtitles
-                    .iter()
-                    .map(|track| SubtitleTrackFacts {
-                        id: track.id.clone(),
-                        language: track.language.clone(),
-                        external: track.external,
-                    })
-                    .collect();
-                let choice = self.subtitle_choice.lock().unwrap().clone();
-                let preferred = self.subtitles_language();
-                let wanted = auto_subtitle(&facts, &choice, &preferred);
-                let _ = self.video.select_subtitles(wanted.as_deref());
-            }
-        }
-    }
-
     pub(super) fn player_select_audio(&self, id: String) {
         let _ = self.video.select_audio(&id);
     }
 
-    fn emit_tracks(&self, shown: &ShownTracks) {
+    pub(super) fn emit_tracks(&self, shown: &ShownTracks) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
@@ -131,45 +32,20 @@ impl Wiring {
                 .collect::<Vec<_>>(),
         )));
         ui.set_subtitle_language(shown.active_language.as_str().into());
-        ui.set_subtitle_variants(ModelRc::new(VecModel::from(self.variants(shown))));
+        ui.set_subtitle_variants(ModelRc::new(VecModel::from(variants(shown))));
     }
 
     fn browse_language(&self, language: String) {
-        *self.browsed_language.lock().unwrap() = language;
-        let last = self.shown_tracks.lock().unwrap().clone();
-        let shown = ShownTracks {
-            browsed_language: browsed_language(
-                self.browsed_language.lock().unwrap().as_str(),
-                &last.active_language,
-            ),
-            ..last
-        };
-        *self.shown_tracks.lock().unwrap() = shown.clone();
+        let shown = self.player_session.set_browsed_language(language);
         let Some(window) = self.window.upgrade() else {
             return;
         };
         window
             .global::<PlayerUi>()
-            .set_subtitle_variants(ModelRc::new(VecModel::from(self.variants(&shown))));
+            .set_subtitle_variants(ModelRc::new(VecModel::from(variants(&shown))));
     }
 
-    fn variants(&self, shown: &ShownTracks) -> Vec<crate::PlayerTrack> {
-        let track_infos: Vec<player::TrackInfo> =
-            shown.subtitles.iter().map(track_info_of).collect();
-        player::subtitle_rows(&track_infos, &shown.candidates, &shown.browsed_language)
-            .into_iter()
-            .map(|row| crate::PlayerTrack {
-                id: row.id.into(),
-                title: row.title.into(),
-                language: row.language.into(),
-                selected: row.selected,
-                external: row.external,
-                origin: row.origin.into(),
-            })
-            .collect()
-    }
-
-    fn subtitles_language(&self) -> String {
+    pub(super) fn subtitles_language(&self) -> String {
         let Ok(model) = self.app.runtime().model() else {
             return String::new();
         };
@@ -182,7 +58,7 @@ impl Wiring {
             .unwrap_or_default()
     }
 
-    fn interface_language(&self) -> String {
+    pub(super) fn interface_language(&self) -> String {
         let Ok(model) = self.app.runtime().model() else {
             return String::new();
         };
@@ -191,8 +67,7 @@ impl Wiring {
 
     pub(super) fn player_choose_language(&self, language: String) {
         if language.is_empty() {
-            let choice = self.subtitle_choice.lock().unwrap().clone();
-            *self.subtitle_choice.lock().unwrap() = choice.off();
+            self.player_session.set_subtitles_off();
             let _ = self.video.select_subtitles(None);
         }
         self.browse_language(language);
@@ -208,8 +83,7 @@ impl Wiring {
             .find(|subtitle| subtitle.id == id)
             .cloned();
         if let Some(candidate) = &candidate {
-            *self.subtitle_choice.lock().unwrap() =
-                SubtitleChoice::picked(&candidate.language, true);
+            self.player_session.pick_subtitle(&candidate.language, true);
             let _ = self.video.add_subtitles(
                 &candidate.url,
                 &player::variant_label(candidate),
@@ -217,17 +91,9 @@ impl Wiring {
             );
             return;
         }
-        let track = self
-            .shown_tracks
-            .lock()
-            .unwrap()
-            .subtitles
-            .iter()
-            .find(|track| track.id == id)
-            .cloned();
-        if let Some(track) = &track {
-            *self.subtitle_choice.lock().unwrap() =
-                SubtitleChoice::picked(&track.language, track.external);
+        if let Some(track) = self.player_session.find_shown_subtitle(&id) {
+            self.player_session
+                .pick_subtitle(&track.language, track.external);
         }
         let _ = self.video.select_subtitles(Some(&id));
     }
@@ -240,30 +106,11 @@ impl Wiring {
             .iter()
             .any(|track| track.selected);
         if showing {
-            let choice = self.subtitle_choice.lock().unwrap().clone();
-            *self.subtitle_choice.lock().unwrap() = choice.off();
+            self.player_session.set_subtitles_off();
             let _ = self.video.select_subtitles(None);
         } else {
-            let choice = self.subtitle_choice.lock().unwrap().clone();
-            let tracks = self.shown_tracks.lock().unwrap().subtitles.clone();
-            let facts: Vec<SubtitleTrackFacts> = tracks
-                .iter()
-                .map(|track| SubtitleTrackFacts {
-                    id: track.id.clone(),
-                    language: track.language.clone(),
-                    external: track.external,
-                })
-                .collect();
             let preferred = self.subtitles_language();
-            let wanted = auto_subtitle(
-                &facts,
-                &SubtitleChoice {
-                    chosen: true,
-                    enabled: true,
-                    ..choice
-                },
-                &preferred,
-            );
+            let wanted = self.player_session.choose_subtitle_on_toggle(&preferred);
             let _ = self.video.select_subtitles(wanted.as_deref());
         }
     }
@@ -292,6 +139,21 @@ impl Wiring {
         let next = (current + f64::from(step) * 0.1).clamp(-60.0, 60.0);
         let _ = self.video.set_subtitles_delay(next);
     }
+}
+
+fn variants(shown: &ShownTracks) -> Vec<crate::PlayerTrack> {
+    let track_infos: Vec<player::TrackInfo> = shown.subtitles.iter().map(track_info_of).collect();
+    player::subtitle_rows(&track_infos, &shown.candidates, &shown.browsed_language)
+        .into_iter()
+        .map(|row| crate::PlayerTrack {
+            id: row.id.into(),
+            title: row.title.into(),
+            language: row.language.into(),
+            selected: row.selected,
+            external: row.external,
+            origin: row.origin.into(),
+        })
+        .collect()
 }
 
 pub(super) fn selected_track_index(tracks: &ModelRc<crate::PlayerTrack>) -> i32 {
