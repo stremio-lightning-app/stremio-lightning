@@ -46,6 +46,18 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.1" date="2026-12-16">
+      <url>https://github.com/stremio-lightning-app/stremio-lightning/releases/tag/v0.2.1</url>
+      <description>
+        <p>This release adds casting, native OS media controls, seekbar thumbnails, and drag-and-drop:</p>
+        <ul>
+          <li>Added Chromecast and DLNA casting with subtitles, Cast mini-bar, progress sync, and automatic transcode fallback</li>
+          <li>Added native OS media controls across Linux (MPRIS), Windows (SMTC), and macOS (Now Playing)</li>
+          <li>Added the Seekbar Thumbnails built-in plugin and window drag-and-drop for media, torrents, and subtitles</li>
+          <li>Fixed Windows release console window, startup bucket restoration, Video Enhancer software OpenGL handling, and player UI polish</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-12">
       <url>https://github.com/stremio-lightning-app/stremio-lightning/releases/tag/v0.2.0</url>
       <description>
